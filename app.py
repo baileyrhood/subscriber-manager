@@ -484,9 +484,14 @@ def extend_subscriber(sub_id):
         new_expiry_str = format_db_date(new_dt)
 
         cursor.execute(f"UPDATE {TABLE} SET expirydate=%s WHERE id=%s", (new_expiry_str, sub_id))
-        conn.commit()
-
         label = "1 year" if months == 12 else f"{months} month{'s' if months > 1 else ''}"
+        log_event(
+            "Renewal / XUI",
+            "Extended Subscriber (Local)",
+            f"#{sub_id} {sub['firstname']} {sub['lastname']} (userid: {sub.get('userid') or 'none'}) +{label} ({format_db_date(base_date)} -> {new_expiry_str})",
+            conn=conn,
+        )
+        conn.commit()
         flash(
             f"Extended {sub['firstname']} {sub['lastname']} (#{sub_id}) locally by {label} "
             f"({format_db_date(base_date)} -> {new_expiry_str})",
@@ -578,6 +583,14 @@ def bulk_extend_subscribers():
 
         suffix = f" ({updated_rows} shared rows)" if updated_rows > 1 else ""
         succeeded.append(f"{uid_clean or sub['firstname']} -> {new_expiry_str}{suffix}")
+
+    if succeeded:
+        log_event(
+            "Renewal / XUI",
+            "Bulk Extended Subscribers",
+            f"Extended {len(succeeded)} account(s) by {label}{' (XUI synced)' if xui_enabled else ' (local only)'}: {', '.join(succeeded[:10])}{'...' if len(succeeded) > 10 else ''}",
+            conn=conn,
+        )
 
     cursor.close()
     conn.close()
@@ -805,8 +818,15 @@ def xui_extend_week():
                 else:
                     failed.append(f"{uname}: {msg}")
 
-        conn.commit()
         remaining = available_credits - (len(succeeded) * months)
+        if succeeded:
+            log_event(
+                "Renewal / XUI",
+                "Extended XUI Line(s)",
+                f"Extended {len(succeeded)} XUI account(s) by +{months}M (est. {remaining} credits left): {', '.join(succeeded)}",
+                conn=conn,
+            )
+        conn.commit()
         if succeeded:
             flash(
                 f"Extended {len(succeeded)} XUI account(s) (+{months}M, est. {remaining} credits left): {', '.join(succeeded)}",
@@ -947,6 +967,7 @@ def xui_next_available_slot():
 
 @app.route("/backup-db", methods=["GET"])
 def backup_database():
+    log_event("System / Auth", "Exported Database Backup", "Downloaded full SQL database backup")
     """Generate and download a timestamped SQL dump of the subscribers table."""
     if "user" not in session:
         return redirect(url_for("login"))
