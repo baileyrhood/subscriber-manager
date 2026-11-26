@@ -334,7 +334,7 @@ class XUIClient:
         """
         Verify live XUI expiration before extending to prevent accidental double-spends:
         - strict_expired_only=True: only extends if XUI exp_date <= now.
-        - strict_expired_only=False: allows extending if expired or expiring within the current month.
+        - strict_expired_only=False: allows extending if expired or expiring within the next 14 days.
         """
         self.verify_session()
         line_id = self.find_line_id(username)
@@ -356,11 +356,10 @@ class XUIClient:
                     xui_exp_dt=parsed_xui_exp,
                 )
         else:
-            last_day = calendar.monthrange(now.year, now.month)[1]
-            eom_dt = now.replace(day=last_day, hour=23, minute=59, second=59)
-            if parsed_xui_exp > eom_dt:
+            cutoff_dt = now + timedelta(days=14)
+            if parsed_xui_exp > cutoff_dt:
                 raise XUIAlreadyActiveError(
-                    f"Account '{username}' is already active past this month in XUI (panel exp: {parsed_xui_exp.strftime('%Y-%m-%d %H:%M')})",
+                    f"Account '{username}' still has more than 14 days left in XUI (panel exp: {parsed_xui_exp.strftime('%Y-%m-%d %H:%M')})",
                     xui_exp_dt=parsed_xui_exp,
                 )
 

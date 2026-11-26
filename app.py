@@ -230,8 +230,8 @@ def log_event(category, action, details="", conn=None, actor=None):
             "INSERT INTO event_logs (category, action, actor, ip_addr, details) VALUES (%s, %s, %s, %s, %s)",
             (category[:32], action[:64], str(who)[:64], ip_addr, str(details or ""))
         )
-        # Retain latest 1000 events
-        cursor.execute("DELETE FROM event_logs WHERE id <= (SELECT COALESCE(MAX(id), 0) - 1000 FROM (SELECT id FROM event_logs) AS t)")
+        # Retain events for 1 year (365 days)
+        cursor.execute("DELETE FROM event_logs WHERE created_at < NOW() - INTERVAL 365 DAY")
         conn.commit()
         cursor.close()
     except Exception:
