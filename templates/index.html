@@ -53,16 +53,18 @@
         </div>
 
         <div class="flex items-center justify-end gap-2 self-start md:self-center">
-            <button type="button" onclick="openActivityLogModal()"
-                    title="View recent dashboard activity and audit log"
-                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Activity Log</span>
-            </button>
-            <button type="button" onclick="downloadDbBackup()"
-                    title="Download a .sql backup of your subscribers database"
-                    class="bg-red-600 hover:bg-red-700 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Backup DB</span>
-            </button>
+            <div class="flex flex-col gap-2">
+                <button type="button" onclick="openActivityLogModal()"
+                        title="View recent dashboard activity and audit log"
+                        class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
+                    <span>Activity Log</span>
+                </button>
+                <button type="button" onclick="downloadDbBackup()"
+                        title="Download a .sql backup of your subscribers database"
+                        class="bg-red-600 hover:bg-red-700 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
+                    <span>Backup DB</span>
+                </button>
+            </div>
             <a href="/logout" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center whitespace-nowrap">Logout</a>
         </div>
     
