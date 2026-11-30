@@ -1,33 +1,145 @@
-# Subscriber Manager — OpenShift 4.22 Deployment
+# Subscriber Manager
 
-Dedicated OpenShift Container Platform (OCP 4.22) repository for deploying the Subscriber Manager Flask/Gunicorn app and MariaDB 10.11 under the default `restricted-v2` Security Context Constraint (SCC).
+Flask web app for managing IPTV subscriber records (MySQL/MariaDB), syncing line
+extensions with the XUI One reseller panel, sending Gmail-based renewals /
+announcements, monitoring Telegram support chat, and validating the public
+webplayer with a Test Service popup.
 
-## Syncing Updates from the Podman Repo
-Whenever you update `app.py`, `xui_client.py`, or `templates/` in `../subscriber-manager`, run:
+This repository is the **local Podman** source of truth. OpenShift deployment
+lives in the sibling repo `../subscriber-manager-ocp` (sync with its
+`./sync-from-podman.sh`).
 
-    ./sync-from-podman.sh ../subscriber-manager
+## Features
 
-This copies the latest application files and ensures the unauthenticated `/healthz` probe route is present.
+- **Subscriber CRUD** — add, edit, search, filter (all / active / expiring / expired)
+- **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
+- **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
+- **XUI Sync** — PHPSESSID session, credits, lines expiring in 7 days, Find Next Slot
+- **UserID Map** — allocation overview of shared accounts / connections
+- **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
+- **Announcement Email** — draft/send to active or all subscribers (admin)
+- **Welcome / onboarding email** — credentials + setup + optional PayPal links
+- **Test Service** — 16:9 popup that signs into the webplayer and opens Live Sports
+- **Telegram drawer** — live Hive support message monitor (Telethon)
+- **Activity Log** — audited dashboard actions (1-year retention)
+- **DB Backup** — download a `.sql` dump of the subscribers table
+- **System status** — live XUI panel + webplayer health strip (admin)
 
-## Deploying to OpenShift 4.22
+## Roles
 
-1. Create the namespace, ImageStream, BuildConfig, MariaDB, and App manifests:
+| Capability | Staff | Admin |
+|---|---|---|
+| View / search / filter subscribers | ✓ | ✓ |
+| Add / edit subscribers | ✓ | ✓ |
+| Find Next Slot | ✓ | ✓ |
+| UserID Map | ✓ | ✓ |
+| Notify Expiring / Welcome / Email | ✓ | ✓ |
+| Test Service | ✓ | ✓ |
+| Telegram messages (read) | ✓ | ✓ |
+| XUI Sync / credits / extend / bulk extend | | ✓ |
+| Announcement Email | | ✓ |
+| Delete subscriber | | ✓ |
+| Activity Log / Backup DB / system status | | ✓ |
+| Onboarding defaults / Telegram Setup | | ✓ |
 
-       oc apply -k manifests/
+Staff credentials: `STAFF_USER` + `STAFF_PASSWORD_HASH` (or `STAFF_PASSWORD`).  
+Admin credentials: `ADMIN_USER` + `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`).
 
-2. Create your Secret from your local `.env` (overriding `DB_HOST=mariadb` for cluster DNS):
+Generate a hash:
 
-       oc create secret generic subscriber-manager-secrets \
-         --namespace=subscriber-manager \
-         --from-env-file=../subscriber-manager/.env \
-         --dry-run=client -o yaml | oc apply -f -
-       oc patch secret subscriber-manager-secrets -n subscriber-manager \
-         -p '{"stringData":{"DB_HOST":"mariadb"}}'
+```bash
+podman exec subscriber-web python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('your-password'))"
+```
 
-3. Build the container image on-cluster using Binary Build:
+## Stack
 
-       oc start-build subscriber-manager --from-dir=. --follow -n subscriber-manager
+- Python 3.11 / Flask
+- MySQL 8.4 (Podman) — OpenShift variant uses MariaDB 10.11
+- `xui_client.py` — HTTP client for the XUI One reseller panel
+- Telethon — Telegram user-session monitor
+- Tailwind via CDN (templates)
 
-4. Verify pods and get your HTTPS Route URL:
+## Project layout
 
-       oc get pods,pvc,route -n subscriber-manager
+```
+app.py                  # Flask routes, auth, XUI/Telegram/Test Service
+xui_client.py           # XUI panel client (session, credits, extend, slots)
+templates/
+  login.html
+  index.html            # Main dashboard
+  test_service.html     # Webplayer auto-login bridge
+deploy.sh               # Podman pod + MySQL + web rebuild
+Dockerfile
+init.sql                # DB bootstrap
+requirements.txt
+.env                    # Secrets (gitignored)
+```
+
+## Environment
+
+Copy or edit `.env` (never commit it). Common keys:
+
+| Variable | Purpose |
+|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | App DB connection |
+| `MYSQL_*` | MySQL container bootstrap (used by `deploy.sh`) |
+| `TABLE_NAME` | Subscribers table name (default `subscribers`) |
+| `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Admin login |
+| `STAFF_USER`, `STAFF_PASSWORD_HASH` | Limited staff login |
+| `XUI_URL`, `XUI_MEMBER_ID`, `XUI_PHPSESSID`, `XUI_ENABLED` | XUI defaults (session also stored in DB settings) |
+| `WEBPLAYER_URL` | e.g. `https://iptvottawa.ca/webplayer` |
+| `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
+| `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor defaults |
+
+## Local Podman deploy
+
+```bash
+./deploy.sh
+# App: http://localhost:5050
+```
+
+Rebuild / restart only the web container after code changes:
+
+```bash
+podman build -t subscriber-manager .
+podman rm -f subscriber-web
+podman run -d \
+  --name subscriber-web \
+  --pod subscriber-pod \
+  --env-file .env \
+  subscriber-manager
+```
+
+## Test Service
+
+1. Click **Test Service** in the dashboard (staff or admin).
+2. Confirm or override username; leave password blank to use `TEST_SERVICE_PASSWORD`.
+3. **Open Webplayer** launches a 16:9 popup, signs in via `login.php`, then opens
+   `TEST_SERVICE_LANDING_URL` (default Live Sports category).
+
+## XUI Sync
+
+1. Log into the XUI panel in Chrome.
+2. Copy the `PHPSESSID` cookie.
+3. **XUI Sync** → paste session → Save & Verify.
+4. With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
+   after live expiration checks (including the rolling 14-day renewal window).
+
+## OpenShift
+
+Use `../subscriber-manager-ocp`:
+
+```bash
+cd ../subscriber-manager-ocp
+./sync-from-podman.sh ../subscriber-manager
+# then follow that repo's README (oc apply / secret / binary build)
+```
+
+## Development notes
+
+- Login sessions last up to 7 days when “remember me” is checked.
+- Activity log retains roughly one year of events.
+- Telegram needs a one-time Telethon session under `tg_session/` (not for commit of secrets; treat session files carefully).
+- UI is a single-page dashboard (`templates/index.html`) with role-gated controls
+  enforced both in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
