@@ -195,25 +195,52 @@ def logout():
     return redirect(url_for("login"))
 
 
-@app.route("/test-service", methods=["GET"])
+@app.route("/test-service", methods=["GET", "POST"])
 def test_service():
     """
-    Open a small popup that auto-POSTs test credentials to the webplayer login form,
+    Open a small popup that auto-POSTs credentials to the webplayer login form,
     then navigates to a configured live category/channel landing URL.
     Available to both admin and staff.
+
+    Optional POST/form fields:
+      - username: override TEST_SERVICE_USER
+      - password: override TEST_SERVICE_PASSWORD (blank keeps env default)
+      - landing: optional landing URL override (same host only)
     """
     player_base = os.getenv("WEBPLAYER_URL", "https://iptvottawa.ca/webplayer").rstrip("/")
-    username = os.getenv("TEST_SERVICE_USER", "").strip()
-    password = os.getenv("TEST_SERVICE_PASSWORD", "")
+    default_user = os.getenv("TEST_SERVICE_USER", "").strip()
+    default_password = os.getenv("TEST_SERVICE_PASSWORD", "")
+    payload = request.form if request.method == "POST" else request.args
+
+    username = (payload.get("username") or default_user).strip()
+    password = payload.get("password")
+    if password is None or str(password) == "":
+        password = default_password
+    else:
+        password = str(password)
+
     default_landing = f"{player_base}/live?sort=number&category=88&filter=all"
-    landing_url = (request.args.get("landing") or os.getenv("TEST_SERVICE_LANDING_URL") or default_landing).strip()
-    if not username or not password:
+    landing_url = (
+        payload.get("landing")
+        or request.args.get("landing")
+        or os.getenv("TEST_SERVICE_LANDING_URL")
+        or default_landing
+    ).strip()
+
+    if not default_user or not default_password:
         return (
             "<!DOCTYPE html><html><body style='font-family:sans-serif;padding:2rem'>"
             "<h3>Test Service not configured</h3>"
             "<p>Set <code>TEST_SERVICE_USER</code> and <code>TEST_SERVICE_PASSWORD</code> in the environment.</p>"
             "</body></html>"
         ), 500
+    if not username or not password:
+        return (
+            "<!DOCTYPE html><html><body style='font-family:sans-serif;padding:2rem'>"
+            "<h3>Missing credentials</h3>"
+            "<p>Provide a username and password, or configure the Test Service defaults.</p>"
+            "</body></html>"
+        ), 400
 
     # Only allow landing URLs on the configured webplayer host
     try:
@@ -554,6 +581,7 @@ def index():
         active_bcc_emails=active_bcc_emails,
         subscribers=filtered_subscribers,
         onboarding_config=load_onboarding_config_safe(),
+        test_service_user=os.getenv("TEST_SERVICE_USER", "").strip(),
         all_subscribers=all_subscribers,
         search=search,
         active_filter=active_filter,

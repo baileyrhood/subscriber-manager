@@ -10,8 +10,8 @@
 
 <div class="max-w-7xl mx-auto p-6">
     <!-- Header & Search -->
-    <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-        <div>
+    <div class="flex flex-col md:flex-row md:items-stretch justify-between mb-6 gap-4">
+        <div class="md:shrink-0 md:self-center">
             <h1 class="text-2xl font-bold text-slate-900">Subscriber Manager</h1>
             <p class="text-sm text-slate-500">
                 Showing {{ subscribers|length }} record(s)
@@ -22,7 +22,7 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full md:w-auto md:mx-auto">
             {% if is_admin %}
-            <!-- Row 1: XUI & Allocation Tools -->
+            <!-- Row 1: XUI & service -->
             <button type="button" id="xuiSyncBtn" onclick="openXuiModal()"
                     class="{{ 'bg-emerald-700 hover:bg-emerald-800' if xui_enabled and xui_phpsessid else 'bg-slate-600 hover:bg-slate-700' }} text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
                 <span>XUI Sync: {{ 'ON' if xui_enabled and xui_phpsessid else 'OFF' }}</span>
@@ -37,57 +37,63 @@
                     class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>XUI Expiring (7d)</span>
             </button>
-            {% endif %}
-            <button type="button" onclick="openUseridRefModal()"
-                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
-                <span>UserID Map</span>
-            </button>
-            <button type="button" onclick="openTestServicePopup()"
+            <button type="button" onclick="openTestServiceModal()"
                     title="Open webplayer in a popup and sign in with test credentials"
                     class="bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
                 <span>Test Service</span>
             </button>
 
-            <!-- Row 2: Subscriber Batch & Email Actions -->
-            {% if is_admin %}
+            <!-- Row 2: Subscriber batch & email -->
+            <button type="button" onclick="openUseridRefModal()"
+                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
+                <span>UserID Map</span>
+            </button>
             <button type="button" onclick="openBulkExtendModal()"
                     class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
                 <span>Bulk Extend ({{ bulk_extend_candidates|length }})</span>
             </button>
-            {% endif %}
             <button type="button" onclick="openNotifyModal()"
                     class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
                 <span>Notify Expiring This Month</span>
                 <span class="px-2 py-0.5 text-xs bg-amber-800 rounded-full">{{ counts.expiring_month }}</span>
             </button>
-            {% if is_admin %}
+
+            <!-- Row 3: Comms + admin utilities -->
             <button type="button" onclick="openAnnouncementModal()"
                     class="bg-sky-600 hover:bg-sky-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>Announcement Email</span>
             </button>
+            <button type="button" onclick="openActivityLogModal()"
+                    title="View recent dashboard activity and audit log"
+                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
+                <span>Activity Log</span>
+            </button>
+            <button type="button" onclick="downloadDbBackup()"
+                    title="Download a .sql backup of your subscribers database"
+                    class="bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
+                <span>Backup DB</span>
+            </button>
+            {% else %}
+            <button type="button" onclick="openUseridRefModal()"
+                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
+                <span>UserID Map</span>
+            </button>
+            <button type="button" onclick="openTestServiceModal()"
+                    title="Open webplayer in a popup and sign in with test credentials"
+                    class="bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
+                <span>Test Service</span>
+            </button>
+            <button type="button" onclick="openNotifyModal()"
+                    class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
+                <span>Notify Expiring This Month</span>
+                <span class="px-2 py-0.5 text-xs bg-amber-800 rounded-full">{{ counts.expiring_month }}</span>
+            </button>
             {% endif %}
         </div>
-
-        <div class="flex items-center justify-end gap-2 self-start md:self-center">
-            {% if is_admin %}
-            <div class="flex flex-col gap-2">
-                <button type="button" onclick="openActivityLogModal()"
-                        title="View recent dashboard activity and audit log"
-                        class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
-                    <span>Activity Log</span>
-                </button>
-                <button type="button" onclick="downloadDbBackup()"
-                        title="Download a .sql backup of your subscribers database"
-                        class="bg-red-600 hover:bg-red-700 text-white font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer">
-                    <span>Backup DB</span>
-                </button>
-            </div>
-            {% endif %}
-            <a href="/logout" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center whitespace-nowrap">Logout</a>
-        </div>
-    
-
-    
+        <a href="/logout"
+           class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center whitespace-nowrap self-stretch md:min-w-[5.5rem] md:ml-auto">
+            Logout
+        </a>
     </div>
 
     {% if is_admin %}
@@ -1799,9 +1805,74 @@ function renderUseridRefTable() {
 </script>
 
 
+<!-- Test Service Credentials Modal -->
+<div id="testServiceModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+        <div class="flex items-start justify-between gap-3 mb-4">
+            <div>
+                <h3 class="text-lg font-bold text-slate-900">Test Service</h3>
+                <p class="text-xs text-slate-500 mt-1">Sign into the webplayer popup. Leave password blank to use the saved test password.</p>
+            </div>
+            <button type="button" onclick="closeTestServiceModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold leading-none">&times;</button>
+        </div>
+        <form id="testServiceCredForm" class="space-y-3" autocomplete="off" onsubmit="return launchTestServicePopup(event)">
+            <div>
+                <label for="testServiceUsername" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Username</label>
+                <input type="text" id="testServiceUsername" name="username"
+                       value="{{ test_service_user or '' }}"
+                       class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+            </div>
+            <div>
+                <label for="testServicePassword" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Password</label>
+                <input type="password" id="testServicePassword" name="password" value=""
+                       placeholder="Leave blank for saved test password"
+                       class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                       autocomplete="new-password" data-lpignore="true" data-1p-ignore data-form-type="other">
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeTestServiceModal()"
+                        class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm font-medium">Cancel</button>
+                <button type="submit"
+                        class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-sm font-semibold">
+                    Open Webplayer
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
-function openTestServicePopup() {
-    // Prefer a 16:9 landscape window that still fits the screen
+function openTestServiceModal() {
+    const modal = document.getElementById("testServiceModal");
+    const userInput = document.getElementById("testServiceUsername");
+    const passInput = document.getElementById("testServicePassword");
+    if (passInput) passInput.value = "";
+    if (modal) modal.classList.remove("hidden");
+    if (userInput) {
+        userInput.focus();
+        userInput.select();
+    }
+}
+
+function closeTestServiceModal() {
+    const modal = document.getElementById("testServiceModal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function launchTestServicePopup(event) {
+    if (event) event.preventDefault();
+
+    const defaultUser = {{ (test_service_user or '')|tojson }};
+    const username = ((document.getElementById("testServiceUsername") || {}).value || "").trim() || defaultUser;
+    const passwordRaw = ((document.getElementById("testServicePassword") || {}).value || "");
+
+    if (!username) {
+        alert("Enter a username, or configure TEST_SERVICE_USER.");
+        return false;
+    }
+
+    // Popup must open in this same click handler (no prompts in between).
     let width = Math.min(1280, Math.max(960, Math.round(window.screen.availWidth * 0.7)));
     let height = Math.round(width * 9 / 16);
     if (height > Math.round(window.screen.availHeight * 0.85)) {
@@ -1812,19 +1883,59 @@ function openTestServicePopup() {
     const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
     const features = [
         "popup=yes",
-        "noopener=yes",
-        "noreferrer=yes",
         `width=${width}`,
         `height=${height}`,
         `left=${left}`,
         `top=${top}`,
     ].join(",");
-    const win = window.open("/test-service", "iptvTestService", features);
+
+    const win = window.open("about:blank", "iptvTestService", features);
     if (!win) {
-        alert("Popup blocked — allow popups for this site, then try Test Service again.");
-        return;
+        alert("Popup blocked — allow popups for this site, then try again.");
+        return false;
     }
+
+    const esc = (value) => String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const action = window.location.origin + "/test-service";
+    try {
+        win.document.open();
+        win.document.write(
+            "<!DOCTYPE html><html><head><title>Test Service</title></head><body>" +
+            "<form id=\"f\" method=\"POST\" action=\"" + esc(action) + "\">" +
+            "<input type=\"hidden\" name=\"username\" value=\"" + esc(username) + "\">" +
+            "<input type=\"hidden\" name=\"password\" value=\"" + esc(passwordRaw) + "\">" +
+            "</form>" +
+            "<script>document.getElementById(\"f\").submit();<\/script>" +
+            "</body></html>"
+        );
+        win.document.close();
+    } catch (e) {
+        // Fallback: named-window form post from the parent page
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = "/test-service";
+        form.target = "iptvTestService";
+        form.style.display = "none";
+        [["username", username], ["password", passwordRaw]].forEach(([name, value]) => {
+            const input = document.createElement("input");
+            input.type = "hidden";
+            input.name = name;
+            input.value = value;
+            form.appendChild(input);
+        });
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+    }
+
+    closeTestServiceModal();
     try { win.focus(); } catch (e) {}
+    return false;
 }
 
 function downloadDbBackup() {
