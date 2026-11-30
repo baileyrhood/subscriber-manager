@@ -50,34 +50,109 @@ app.config.update(
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+STAFF_USER = os.getenv("STAFF_USER", "").strip()
+STAFF_PASSWORD_HASH = os.getenv("STAFF_PASSWORD_HASH", "")
+STAFF_PASSWORD = os.getenv("STAFF_PASSWORD", "")
+
+ROLE_ADMIN = "admin"
+ROLE_STAFF = "staff"
+
+# Staff may view/add/update subscribers only. Everything else is admin.
+ADMIN_ONLY_ENDPOINTS = {
+    "update_xui_session",
+    "extend_subscriber",
+    "bulk_extend_subscribers",
+    "save_onboarding_settings",
+    "delete_subscriber",
+    "xui_credits",
+    "xui_expiring_week",
+    "xui_extend_week",
+    "xui_next_available_slot",
+    "backup_database",
+    "get_events",
+    "clear_events",
+    "system_status",
+    "telegram_settings",
+    "telegram_messages",
+}
+
+
+def _password_matches(password, password_hash, plain_password):
+    if password_hash:
+        return check_password_hash(password_hash, password or "")
+    if plain_password:
+        return hmac.compare_digest(password or "", plain_password)
+    return False
+
+
+def verify_login_credentials(username, password):
+    """Return role string on success, or None on failure."""
+    user = (username or "").strip()
+    if ADMIN_USER and hmac.compare_digest(user, ADMIN_USER):
+        if _password_matches(password, ADMIN_PASSWORD_HASH, ADMIN_PASSWORD):
+            return ROLE_ADMIN
+        return None
+    if STAFF_USER and hmac.compare_digest(user, STAFF_USER):
+        if _password_matches(password, STAFF_PASSWORD_HASH, STAFF_PASSWORD):
+            return ROLE_STAFF
+        return None
+    return None
 
 
 def is_authenticated():
-    return session.get("authenticated") is True and session.get("user") == ADMIN_USER
+    return (
+        session.get("authenticated") is True
+        and session.get("role") in (ROLE_ADMIN, ROLE_STAFF)
+        and bool(session.get("user"))
+    )
 
 
-def verify_admin_credentials(username, password):
-    if not hmac.compare_digest((username or "").strip(), ADMIN_USER):
-        return False
-    if ADMIN_PASSWORD_HASH:
-        return check_password_hash(ADMIN_PASSWORD_HASH, password or "")
-    if ADMIN_PASSWORD:
-        return hmac.compare_digest(password or "", ADMIN_PASSWORD)
-    return False
+def is_admin():
+    return is_authenticated() and session.get("role") == ROLE_ADMIN
+
+
+def admin_auth_configured():
+    return bool(ADMIN_PASSWORD_HASH or ADMIN_PASSWORD)
+
+
+@app.context_processor
+def inject_auth_context():
+    return {
+        "is_admin": is_admin(),
+        "is_staff": is_authenticated() and session.get("role") == ROLE_STAFF,
+        "current_user": session.get("user", ""),
+        "user_role": session.get("role", ""),
+    }
+
+
+def forbid_staff_response():
+    wants_json = (
+        request.path.startswith("/xui/")
+        or request.path.startswith("/telegram/")
+        or request.path.startswith("/events")
+        or request.path.startswith("/system-status")
+        or request.path.startswith("/backup-db")
+        or request.accept_mimetypes.best == "application/json"
+    )
+    if wants_json:
+        return jsonify({"error": "Forbidden — admin access required."}), 403
+    flash("You do not have permission for that action.", "warning")
+    return redirect(url_for("index"))
 
 
 @app.before_request
 def require_login():
     if request.endpoint in ("login", "static"):
         return None
-    if not ADMIN_PASSWORD_HASH and not ADMIN_PASSWORD:
-        # Fail closed if no admin password is configured
+    if not admin_auth_configured():
         if request.endpoint != "login":
             flash("ADMIN_PASSWORD_HASH is not configured in environment.", "warning")
             return redirect(url_for("login"))
     if not is_authenticated():
         next_target = request.full_path if request.query_string else request.path
         return redirect(url_for("login", next=next_target))
+    if request.endpoint in ADMIN_ONLY_ENDPOINTS and not is_admin():
+        return forbid_staff_response()
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -91,11 +166,18 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
-        if verify_admin_credentials(username, password):
+        role = verify_login_credentials(username, password)
+        if role:
             session.clear()
             session["authenticated"] = True
-            session["user"] = ADMIN_USER
-            log_event("System / Auth", "Login", "User '" + str(session.get("user", "")) + "' signed in", actor=session.get("user", ""))
+            session["user"] = username.strip()
+            session["role"] = role
+            log_event(
+                "System / Auth",
+                "Login",
+                f"User '{session.get('user', '')}' signed in (role: {role})",
+                actor=session.get("user", ""),
+            )
             session.permanent = request.form.get("remember_me") == "on"
             return redirect(next_url)
         flash("Invalid username or password.", "error")

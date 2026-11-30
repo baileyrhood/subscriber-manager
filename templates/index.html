@@ -13,8 +13,14 @@
     <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Subscriber Manager</h1>
-            <p class="text-sm text-slate-500">Showing {{ subscribers|length }} record(s)</p>
+            <p class="text-sm text-slate-500">
+                Showing {{ subscribers|length }} record(s)
+                {% if current_user %}
+                <span class="text-slate-400">· signed in as {{ current_user }}{% if is_staff %} (limited){% endif %}</span>
+                {% endif %}
+            </p>
         </div>
+        {% if is_admin %}
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full md:w-auto md:mx-auto">
             <!-- Row 1: XUI & Allocation Tools -->
             <button type="button" id="xuiSyncBtn" onclick="openXuiModal()"
@@ -51,8 +57,10 @@
                 <span>Announcement Email</span>
             </button>
         </div>
+        {% endif %}
 
         <div class="flex items-center justify-end gap-2 self-start md:self-center">
+            {% if is_admin %}
             <div class="flex flex-col gap-2">
                 <button type="button" onclick="openActivityLogModal()"
                         title="View recent dashboard activity and audit log"
@@ -65,6 +73,7 @@
                     <span>Backup DB</span>
                 </button>
             </div>
+            {% endif %}
             <a href="/logout" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium px-3.5 py-2 rounded-lg transition text-sm inline-flex items-center whitespace-nowrap">Logout</a>
         </div>
     
@@ -72,6 +81,7 @@
     
     </div>
 
+    {% if is_admin %}
     <!-- Live Service Status Strip (XUI Panel & Webplayer) -->
     <div class="mb-4 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
         <div class="flex flex-wrap items-center gap-4">
@@ -96,6 +106,7 @@
             </button>
         </div>
     </div>
+    {% endif %}
 
     <!-- Flash Messages -->
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -152,11 +163,13 @@
             <div>
                 <div class="flex items-center justify-between mb-1">
                     <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">User ID</label>
+                    {% if is_admin %}
                     <button type="button" onclick="findNextAvailableSlot('add')"
                             title="Find next non-trial XUI account with <3 users and room for requested connections"
                             class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded transition cursor-pointer">
                         Find Next Slot
                     </button>
+                    {% endif %}
                 </div>
                 <input type="text" id="addUseridInput" name="user_id" placeholder="ottiptv_126"
                        class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
@@ -271,6 +284,7 @@
                         {% endif %}
                     </td>
                     <td class="p-4 whitespace-nowrap">
+                        {% if is_admin %}
                         <div class="inline-flex rounded-md shadow-xs" role="group">
                             {% for m, label in [(1, '+1M'), (3, '+3M'), (12, '+1Y')] %}
                             <form method="POST" action="/extend/{{ sub.id }}" class="inline" autocomplete="off">
@@ -285,6 +299,9 @@
                             </form>
                             {% endfor %}
                         </div>
+                        {% else %}
+                        <span class="text-xs text-slate-400">—</span>
+                        {% endif %}
                     </td>
                     <td data-sort="{{ (sub.notes or '') | lower }}" class="p-4 text-slate-600 max-w-xs truncate" title="{{ sub.notes or '' }}">
                         {{ sub.notes or '—' }}
@@ -333,6 +350,7 @@
                                     class="w-full px-1.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold rounded text-center transition cursor-pointer">
                                 Edit
                             </button>
+                            {% if is_admin %}
                             <form method="POST" action="/delete/{{ sub.id }}" class="w-full m-0"
                                   onsubmit="return confirm('Delete subscriber {{ sub.firstname }} {{ sub.lastname }}?');" autocomplete="off">
                                 <button type="submit"
@@ -340,6 +358,9 @@
                                     Delete
                                 </button>
                             </form>
+                            {% else %}
+                            <span class="w-full px-1.5 py-1 bg-slate-100 text-slate-400 text-[11px] font-medium rounded text-center select-none" title="Delete requires admin">Delete</span>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -459,11 +480,13 @@
                     <label class="block text-sm font-medium mb-1">User ID</label>
                     <div class="flex gap-1.5">
                         <input type="text" id="editUserid" name="userid" maxlength="30" class="w-full border p-2 rounded-lg" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+                        {% if is_admin %}
                         <button type="button" onclick="findNextAvailableSlot('edit')"
                                 title="Find next non-trial XUI account with <3 users and room for requested connections"
                                 class="px-2.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap transition cursor-pointer">
                             Next Slot
                         </button>
+                        {% endif %}
                     </div>
                     <p id="editSlotHint" class="text-[11px] text-slate-500 mt-1 hidden"></p>
                 </div>
@@ -1832,10 +1855,13 @@ function refreshSystemStatus() {
         });
 }
 
+{% if is_admin %}
 document.addEventListener("DOMContentLoaded", refreshSystemStatus);
+{% endif %}
 </script>
 
 
+{% if is_admin %}
 <!-- Floating Bottom-Right Telegram Chat Drawer -->
 <div id="tgDockPanel" class="fixed bottom-4 right-4 z-40 w-[370px] max-w-[calc(100vw-2rem)] bg-white border border-slate-300 rounded-xl shadow-2xl overflow-hidden transition-all">
     <!-- Header Bar (Click to Expand / Collapse) -->
@@ -2096,6 +2122,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setInterval(() => fetchTelegramMessages(false), 30000);
 });
 </script>
+{% endif %}
 
 
 <script>
