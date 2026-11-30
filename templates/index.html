@@ -42,6 +42,11 @@
                     class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>UserID Map</span>
             </button>
+            <button type="button" onclick="openTestServicePopup()"
+                    title="Open webplayer in a popup and sign in with test credentials"
+                    class="bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
+                <span>Test Service</span>
+            </button>
 
             <!-- Row 2: Subscriber Batch & Email Actions -->
             {% if is_admin %}
@@ -1795,6 +1800,33 @@ function renderUseridRefTable() {
 
 
 <script>
+function openTestServicePopup() {
+    // Prefer a 16:9 landscape window that still fits the screen
+    let width = Math.min(1280, Math.max(960, Math.round(window.screen.availWidth * 0.7)));
+    let height = Math.round(width * 9 / 16);
+    if (height > Math.round(window.screen.availHeight * 0.85)) {
+        height = Math.round(window.screen.availHeight * 0.85);
+        width = Math.round(height * 16 / 9);
+    }
+    const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+    const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+    const features = [
+        "popup=yes",
+        "noopener=yes",
+        "noreferrer=yes",
+        `width=${width}`,
+        `height=${height}`,
+        `left=${left}`,
+        `top=${top}`,
+    ].join(",");
+    const win = window.open("/test-service", "iptvTestService", features);
+    if (!win) {
+        alert("Popup blocked — allow popups for this site, then try Test Service again.");
+        return;
+    }
+    try { win.focus(); } catch (e) {}
+}
+
 function downloadDbBackup() {
     const now = new Date();
     const pad = n => String(n).padStart(2, "0");

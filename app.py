@@ -195,6 +195,54 @@ def logout():
     return redirect(url_for("login"))
 
 
+@app.route("/test-service", methods=["GET"])
+def test_service():
+    """
+    Open a small popup that auto-POSTs test credentials to the webplayer login form,
+    then navigates to a configured live category/channel landing URL.
+    Available to both admin and staff.
+    """
+    player_base = os.getenv("WEBPLAYER_URL", "https://iptvottawa.ca/webplayer").rstrip("/")
+    username = os.getenv("TEST_SERVICE_USER", "").strip()
+    password = os.getenv("TEST_SERVICE_PASSWORD", "")
+    default_landing = f"{player_base}/live?sort=number&category=88&filter=all"
+    landing_url = (request.args.get("landing") or os.getenv("TEST_SERVICE_LANDING_URL") or default_landing).strip()
+    if not username or not password:
+        return (
+            "<!DOCTYPE html><html><body style='font-family:sans-serif;padding:2rem'>"
+            "<h3>Test Service not configured</h3>"
+            "<p>Set <code>TEST_SERVICE_USER</code> and <code>TEST_SERVICE_PASSWORD</code> in the environment.</p>"
+            "</body></html>"
+        ), 500
+
+    # Only allow landing URLs on the configured webplayer host
+    try:
+        from urllib.parse import urlparse
+        player_host = urlparse(player_base).netloc or player_base
+        landing_host = urlparse(landing_url).netloc
+        if landing_host and landing_host != urlparse(player_base).netloc:
+            landing_url = default_landing
+    except Exception:
+        player_host = player_base
+        landing_url = default_landing
+
+    login_url = f"{player_base}/login.php"
+
+    log_event(
+        "System / Health",
+        "Opened Test Service",
+        f"Webplayer login test as '{username}' → {landing_url}",
+    )
+    return render_template(
+        "test_service.html",
+        login_url=login_url,
+        username=username,
+        password=password,
+        player_host=player_host,
+        landing_url=landing_url,
+    )
+
+
 def get_db_connection():
     return mysql.connector.connect(
         host=os.getenv("DB_HOST"),
