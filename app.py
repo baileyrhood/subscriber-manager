@@ -67,13 +67,10 @@ ADMIN_ONLY_ENDPOINTS = {
     "xui_credits",
     "xui_expiring_week",
     "xui_extend_week",
-    "xui_next_available_slot",
     "backup_database",
     "get_events",
     "clear_events",
     "system_status",
-    "telegram_settings",
-    "telegram_messages",
 }
 
 

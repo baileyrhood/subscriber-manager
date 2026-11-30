@@ -20,8 +20,8 @@
                 {% endif %}
             </p>
         </div>
-        {% if is_admin %}
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full md:w-auto md:mx-auto">
+            {% if is_admin %}
             <!-- Row 1: XUI & Allocation Tools -->
             <button type="button" id="xuiSyncBtn" onclick="openXuiModal()"
                     class="{{ 'bg-emerald-700 hover:bg-emerald-800' if xui_enabled and xui_phpsessid else 'bg-slate-600 hover:bg-slate-700' }} text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
@@ -37,27 +37,31 @@
                     class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>XUI Expiring (7d)</span>
             </button>
+            {% endif %}
             <button type="button" onclick="openUseridRefModal()"
                     class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>UserID Map</span>
             </button>
 
             <!-- Row 2: Subscriber Batch & Email Actions -->
+            {% if is_admin %}
             <button type="button" onclick="openBulkExtendModal()"
                     class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
                 <span>Bulk Extend ({{ bulk_extend_candidates|length }})</span>
             </button>
+            {% endif %}
             <button type="button" onclick="openNotifyModal()"
                     class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
                 <span>Notify Expiring This Month</span>
                 <span class="px-2 py-0.5 text-xs bg-amber-800 rounded-full">{{ counts.expiring_month }}</span>
             </button>
+            {% if is_admin %}
             <button type="button" onclick="openAnnouncementModal()"
                     class="bg-sky-600 hover:bg-sky-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
                 <span>Announcement Email</span>
             </button>
+            {% endif %}
         </div>
-        {% endif %}
 
         <div class="flex items-center justify-end gap-2 self-start md:self-center">
             {% if is_admin %}
@@ -163,13 +167,11 @@
             <div>
                 <div class="flex items-center justify-between mb-1">
                     <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">User ID</label>
-                    {% if is_admin %}
                     <button type="button" onclick="findNextAvailableSlot('add')"
                             title="Find next non-trial XUI account with <3 users and room for requested connections"
                             class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded transition cursor-pointer">
                         Find Next Slot
                     </button>
-                    {% endif %}
                 </div>
                 <input type="text" id="addUseridInput" name="user_id" placeholder="ottiptv_126"
                        class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
@@ -480,13 +482,11 @@
                     <label class="block text-sm font-medium mb-1">User ID</label>
                     <div class="flex gap-1.5">
                         <input type="text" id="editUserid" name="userid" maxlength="30" class="w-full border p-2 rounded-lg" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
-                        {% if is_admin %}
                         <button type="button" onclick="findNextAvailableSlot('edit')"
                                 title="Find next non-trial XUI account with <3 users and room for requested connections"
                                 class="px-2.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap transition cursor-pointer">
                             Next Slot
                         </button>
-                        {% endif %}
                     </div>
                     <p id="editSlotHint" class="text-[11px] text-slate-500 mt-1 hidden"></p>
                 </div>
@@ -1861,7 +1861,6 @@ document.addEventListener("DOMContentLoaded", refreshSystemStatus);
 </script>
 
 
-{% if is_admin %}
 <!-- Floating Bottom-Right Telegram Chat Drawer -->
 <div id="tgDockPanel" class="fixed bottom-4 right-4 z-40 w-[370px] max-w-[calc(100vw-2rem)] bg-white border border-slate-300 rounded-xl shadow-2xl overflow-hidden transition-all">
     <!-- Header Bar (Click to Expand / Collapse) -->
@@ -2122,7 +2121,6 @@ document.addEventListener("DOMContentLoaded", () => {
     setInterval(() => fetchTelegramMessages(false), 30000);
 });
 </script>
-{% endif %}
 
 
 <script>
