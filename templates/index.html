@@ -1875,10 +1875,12 @@ document.addEventListener("DOMContentLoaded", refreshSystemStatus);
                     class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium cursor-pointer">
                 Refresh
             </button>
+            {% if is_admin %}
             <button type="button" onclick="toggleTgSettings()" title="Bot Token Settings"
                     class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium cursor-pointer">
                 Setup
             </button>
+            {% endif %}
             <button type="button" onclick="toggleTgDrawer()" id="tgToggleChevron"
                     class="px-1.5 py-0.5 text-sky-100 hover:text-white text-xs font-bold cursor-pointer">
                 &#9650;
@@ -1888,6 +1890,7 @@ document.addEventListener("DOMContentLoaded", refreshSystemStatus);
 
     <!-- Collapsible Body -->
     <div id="tgDrawerBody" class="hidden flex-col max-h-[340px]">
+        {% if is_admin %}
         <!-- Inline Settings Drawer -->
         <div id="tgSettingsBox" class="hidden bg-slate-50 border-b border-slate-200 p-3 space-y-2 text-xs">
             <div class="font-semibold text-slate-700">Telegram Account Monitor</div>
@@ -1916,6 +1919,7 @@ document.addEventListener("DOMContentLoaded", refreshSystemStatus);
                 </button>
             </div>
         </div>
+        {% endif %}
 
         <!-- Warning Banner -->
         <div id="tgWarningBanner" class="hidden bg-amber-50 border-b border-amber-200 px-3 py-1.5 text-[11px] text-amber-800"></div>
@@ -2191,6 +2195,7 @@ document.addEventListener("DOMContentLoaded", function () {
                           class="w-full border border-slate-300 rounded-lg p-3 text-xs font-mono text-slate-800 leading-relaxed" autocomplete="off" data-lpignore="true" data-1p-ignore></textarea>
             </div>
 
+            {% if is_admin %}
             <!-- Collapsible Default Template Settings -->
             <details class="border border-slate-200 rounded-xl bg-slate-50/70 p-3">
                 <summary class="text-xs font-semibold text-slate-700 cursor-pointer select-none">
@@ -2251,6 +2256,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     </div>
                 </form>
             </details>
+            {% endif %}
         </div>
 
         <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">

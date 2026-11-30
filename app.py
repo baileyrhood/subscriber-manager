@@ -57,7 +57,12 @@ STAFF_PASSWORD = os.getenv("STAFF_PASSWORD", "")
 ROLE_ADMIN = "admin"
 ROLE_STAFF = "staff"
 
-# Staff may view/add/update subscribers only. Everything else is admin.
+# Role model:
+#   Staff  — customer records & outreach: view/search, add/edit, Find Next Slot,
+#            UserID Map, Notify Expiring, Welcome/Email, Telegram messages (read).
+#   Admin  — everything staff can do, plus XUI credits/sync/extend, announcements,
+#            delete, backup, activity log, system status, onboarding defaults,
+#            and Telegram credential settings.
 ADMIN_ONLY_ENDPOINTS = {
     "update_xui_session",
     "extend_subscriber",
@@ -71,6 +76,7 @@ ADMIN_ONLY_ENDPOINTS = {
     "get_events",
     "clear_events",
     "system_status",
+    "telegram_settings",
 }
 
 
@@ -1335,9 +1341,9 @@ def _parse_target_chat(raw_chat_id):
 
 @app.route("/telegram/settings", methods=["GET", "POST"])
 def telegram_settings():
-    """Get or save Telegram API credentials and target Chat ID."""
-    if "user" not in session:
-        return jsonify({"error": "Not authenticated"}), 401
+    """Get or save Telegram API credentials and target Chat ID (admin only)."""
+    if not is_admin():
+        return jsonify({"error": "Forbidden — admin access required."}), 403
 
     conn = get_db_connection()
     try:
