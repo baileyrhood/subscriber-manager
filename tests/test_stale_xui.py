@@ -9,6 +9,12 @@ class FakeXUIClient:
     def __init__(self, phpsessid=None):
         self.phpsessid = phpsessid
 
+    def verify_session(self):
+        return True
+
+    def get_credits(self):
+        return 0
+
     def get_lines_expired_longer_than(self, days=90, include_disabled=True):
         cutoff = datetime.now() - timedelta(days=days)
         return [

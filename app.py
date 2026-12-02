@@ -469,7 +469,10 @@ def index():
     conn = get_db_connection()
     xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
     xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
+    xui_require_expired = get_setting(conn, "xui_require_expired", "false") == "true"
     xui_credits = get_setting(conn, "xui_cached_credits", "")
+    xui_username = (os.getenv("XUI_USERNAME") or "").strip()
+    xui_password_configured = bool(os.getenv("XUI_PASSWORD") or "")
 
     cursor = conn.cursor(dictionary=True)
     if search:
@@ -600,36 +603,137 @@ def index():
         current_month_label=date.today().strftime("%B %Y"),
         xui_phpsessid=xui_phpsessid,
         xui_enabled=xui_enabled,
+        xui_require_expired=xui_require_expired,
         xui_credits=xui_credits,
+        xui_username=xui_username,
+        xui_password_configured=xui_password_configured,
     )
 
-@app.route("/xui-session", methods=["POST"])
-def update_xui_session():
-    phpsessid = request.form.get("phpsessid", "").strip()
-    # Allow user to paste either raw cookie value or full 'PHPSESSID=xyz' string
-    if "PHPSESSID=" in phpsessid:
-        phpsessid = phpsessid.split("PHPSESSID=", 1)[1].split(";", 1)[0].strip()
+def get_verified_xui_client(conn, phpsessid=None, allow_login_refresh=True):
+    """
+    Return an authenticated XUIClient.
 
-    enabled = "true" if request.form.get("xui_enabled") == "on" else "false"
-    action_type = request.form.get("action_type", "save")
+    If the saved PHPSESSID is missing/expired and XUI_USERNAME + XUI_PASSWORD
+    (or a one-shot override) are available, log in automatically, persist the
+    new cookie, and return a fresh client.
+    """
+    if phpsessid is None:
+        phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
 
-    conn = get_db_connection()
-    set_setting(conn, "xui_phpsessid", phpsessid)
-    set_setting(conn, "xui_enabled", enabled)
-    conn.close()
-
-    if action_type == "test" or enabled == "true":
+    last_error = None
+    if phpsessid:
         try:
             client = XUIClient(phpsessid)
             client.verify_session()
-            flash("XUI session saved and verified — connected to iptvottawa.ca!", "success")
-        except Exception as e:
-            flash(f"XUI Session Saved, but verification failed: {e}", "warning")
-    else:
-        flash("XUI sync disabled (local DB mode only).", "success")
+            return client
+        except XUIClientError as e:
+            last_error = e
+            if not allow_login_refresh:
+                raise
 
-    log_event("Renewal / XUI", "Updated XUI Session", "Updated XUI PHPSESSID / sync configuration")
-    return redirect(url_for("index"))
+    username = (os.getenv("XUI_USERNAME") or "").strip()
+    password = os.getenv("XUI_PASSWORD") or ""
+    if not username or not password:
+        if last_error:
+            raise last_error
+        raise XUIClientError(
+            "No valid XUI session. Set XUI_USERNAME / XUI_PASSWORD in .env "
+            "or open XUI Sync and sign in."
+        )
+
+    new_sid = XUIClient.login(username, password)
+    set_setting(conn, "xui_phpsessid", new_sid)
+    client = XUIClient(new_sid)
+    client.verify_session()
+    try:
+        credits = client.get_credits()
+        set_setting(conn, "xui_cached_credits", str(credits))
+    except Exception:
+        pass
+    log_event(
+        "Renewal / XUI",
+        "Refreshed XUI Session",
+        f"Automatic login as '{username}' obtained a fresh PHPSESSID",
+        conn=conn,
+    )
+    return client
+
+
+@app.route("/xui-session", methods=["POST"])
+def update_xui_session():
+    enabled = "true" if request.form.get("xui_enabled") == "on" else "false"
+    require_expired = "true" if request.form.get("xui_require_expired") == "on" else "false"
+    action_type = request.form.get("action_type", "save")
+
+    conn = get_db_connection()
+    try:
+        set_setting(conn, "xui_enabled", enabled)
+        set_setting(conn, "xui_require_expired", require_expired)
+
+        if action_type == "login":
+            username = (request.form.get("xui_username") or os.getenv("XUI_USERNAME") or "").strip()
+            password = request.form.get("xui_password")
+            if password is None or str(password) == "":
+                password = os.getenv("XUI_PASSWORD") or ""
+            else:
+                password = str(password)
+            try:
+                phpsessid = XUIClient.login(username, password)
+                set_setting(conn, "xui_phpsessid", phpsessid)
+                client = XUIClient(phpsessid)
+                client.verify_session()
+                try:
+                    credits = client.get_credits()
+                    set_setting(conn, "xui_cached_credits", str(credits))
+                except Exception:
+                    credits = None
+                flash(
+                    "Signed into XUI and saved a fresh PHPSESSID"
+                    + (f" · {credits} credits" if credits is not None else "")
+                    + ".",
+                    "success",
+                )
+                log_event(
+                    "Renewal / XUI",
+                    "Logged into XUI",
+                    f"Obtained PHPSESSID via panel login as '{username}'",
+                    conn=conn,
+                )
+            except Exception as e:
+                flash(f"XUI login failed: {e}", "warning")
+            return redirect(url_for("index"))
+
+        phpsessid = request.form.get("phpsessid", "").strip()
+        # Allow user to paste either raw cookie value or full 'PHPSESSID=xyz' string
+        if "PHPSESSID=" in phpsessid:
+            phpsessid = phpsessid.split("PHPSESSID=", 1)[1].split(";", 1)[0].strip()
+
+        # Empty cookie + env credentials → fetch automatically
+        if not phpsessid and (os.getenv("XUI_USERNAME") or "").strip() and (os.getenv("XUI_PASSWORD") or ""):
+            try:
+                phpsessid = XUIClient.login(
+                    os.getenv("XUI_USERNAME", "").strip(),
+                    os.getenv("XUI_PASSWORD") or "",
+                )
+            except Exception as e:
+                flash(f"Could not auto-login to XUI: {e}", "warning")
+                return redirect(url_for("index"))
+
+        set_setting(conn, "xui_phpsessid", phpsessid)
+
+        if action_type == "test" or enabled == "true":
+            try:
+                client = get_verified_xui_client(conn, phpsessid=phpsessid, allow_login_refresh=True)
+                flash("XUI session saved and verified — connected to iptvottawa.ca!", "success")
+            except Exception as e:
+                flash(f"XUI Session Saved, but verification failed: {e}", "warning")
+        else:
+            flash("XUI sync disabled (local DB mode only).", "success")
+
+        log_event("Renewal / XUI", "Updated XUI Session", "Updated XUI PHPSESSID / sync configuration", conn=conn)
+        return redirect(url_for("index"))
+    finally:
+        conn.close()
 
 @app.route("/extend/<int:sub_id>", methods=["POST"])
 def extend_subscriber(sub_id):
@@ -681,14 +785,12 @@ def bulk_extend_subscribers():
         return redirect(url_for("index", filter=current_filter, search=current_search))
 
     conn = get_db_connection()
-    xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
     xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
 
     client = None
     if xui_enabled:
         try:
-            client = XUIClient(xui_phpsessid)
-            client.verify_session()
+            client = get_verified_xui_client(conn)
         except Exception as e:
             conn.close()
             flash(f"Bulk Extend Aborted — XUI session check failed: {e}", "warning")
@@ -860,11 +962,10 @@ def xui_credits():
         return jsonify({"error": "Not authenticated"}), 401
     conn = get_db_connection()
     try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
         xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
-        if not xui_enabled or not xui_phpsessid:
+        if not xui_enabled:
             return jsonify({"enabled": False, "credits": None})
-        client = XUIClient(xui_phpsessid)
+        client = get_verified_xui_client(conn)
         credits = client.get_credits()
         set_setting(conn, "xui_cached_credits", str(credits))
         return jsonify({"enabled": True, "credits": credits})
@@ -882,12 +983,11 @@ def xui_expiring_week():
         return jsonify({"error": "Not authenticated"}), 401
     conn = get_db_connection()
     try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
         xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
         if not xui_enabled:
             return jsonify({"error": "XUI sync is currently disabled."}), 400
 
-        client = XUIClient(xui_phpsessid)
+        client = get_verified_xui_client(conn)
         credits = client.get_credits()
         set_setting(conn, "xui_cached_credits", str(credits))
         lines = client.get_lines_expiring_within(days=7, include_recently_expired_days=3)
@@ -960,12 +1060,11 @@ def xui_stale_accounts():
 
     conn = get_db_connection()
     try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
         xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
         if not xui_enabled:
             return jsonify({"error": "XUI sync is currently disabled."}), 400
 
-        client = XUIClient(xui_phpsessid)
+        client = get_verified_xui_client(conn)
         lines = client.get_lines_expired_longer_than(days=stale_days, include_disabled=True)
         notice_map = _load_stale_notice_map(conn)
 
@@ -1120,13 +1219,12 @@ def xui_extend_week():
 
     conn = get_db_connection()
     try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
         xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
         if not xui_enabled:
             flash("XUI sync is disabled.", "warning")
             return redirect(url_for("index"))
 
-        client = XUIClient(xui_phpsessid)
+        client = get_verified_xui_client(conn)
         available_credits = client.get_credits()
         required_credits = len(unique_users) * months
 
@@ -1207,12 +1305,11 @@ def xui_next_available_slot():
 
     conn = get_db_connection()
     try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
         xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
         if not xui_enabled:
             return jsonify({"error": "XUI sync is disabled — enable XUI Sync to check live XUI accounts."}), 400
 
-        client = XUIClient(xui_phpsessid)
+        client = get_verified_xui_client(conn)
         xui_lines = client.get_all_lines(include_trials=False)
 
         # Aggregate current local subscriber counts & connections per userid
@@ -1569,16 +1666,9 @@ def system_status():
     from concurrent.futures import ThreadPoolExecutor
     import requests as http_req
 
-    conn = get_db_connection()
-    try:
-        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
-    finally:
-        conn.close()
-
     def check_xui():
         t0 = time.monotonic()
-        client = XUIClient(xui_phpsessid)
-        base_url = client.base_url
+        base_url = os.getenv("XUI_URL", XUIClient.DEFAULT_BASE_URL).rstrip("/")
         try:
             # 1. Check if the XUI panel host/login page responds over HTTP
             probe = http_req.get(f"{base_url}/login", timeout=8, allow_redirects=True)
@@ -1601,17 +1691,10 @@ def system_status():
                 "url": base_url,
             }
 
-        # 2. Panel is online — verify whether we can log in / session is valid
-        if not xui_phpsessid:
-            return {
-                "state": "warn",
-                "label": "Online · Login Required",
-                "detail": "Panel is reachable, but no XUI PHPSESSID is configured.",
-                "latency_ms": latency_ms,
-                "url": base_url,
-            }
+        # 2. Panel is online — verify session (auto-login if env credentials exist)
+        conn_xui = get_db_connection()
         try:
-            client.verify_session()
+            get_verified_xui_client(conn_xui)
             latency_ms = int((time.monotonic() - t0) * 1000)
             return {
                 "state": "ok",
@@ -1629,6 +1712,8 @@ def system_status():
                 "latency_ms": latency_ms,
                 "url": base_url,
             }
+        finally:
+            conn_xui.close()
 
     def check_webplayer():
         player_url = os.getenv("WEBPLAYER_URL", "https://iptvottawa.ca/webplayer").strip()

@@ -75,27 +75,125 @@ PACKAGE_TIERS = {
 class XUIClient:
     """HTTP session wrapper around the XUI One reseller web panel."""
 
+    DEFAULT_BASE_URL = "https://iptvottawa.ca/SCHSEGZi"
+    DEFAULT_UA = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+    )
+
     def __init__(self, phpsessid):
-        self.base_url = os.getenv("XUI_URL", "https://iptvottawa.ca/SCHSEGZi").rstrip("/")
+        self.base_url = os.getenv("XUI_URL", self.DEFAULT_BASE_URL).rstrip("/")
         self.member_id = os.getenv("XUI_MEMBER_ID", "35")
         self.phpsessid = (phpsessid or "").strip()
 
         if not self.phpsessid:
             raise XUIClientError(
-                "No XUI PHPSESSID session cookie saved. Click 'XUI Sync' in the header to set it."
+                "No XUI PHPSESSID session cookie saved. Use XUI Sync → Sign in, "
+                "or set XUI_USERNAME / XUI_PASSWORD for automatic login."
             )
 
         self.session = requests.Session()
         self.session.cookies.set("PHPSESSID", self.phpsessid, domain="iptvottawa.ca")
         self.session.cookies.set("theme", "0", domain="iptvottawa.ca")
         self.session.headers.update({
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
-            ),
+            "User-Agent": self.DEFAULT_UA,
             "Accept": "*/*",
             "Origin": "https://iptvottawa.ca",
         })
+
+    @classmethod
+    def login(cls, username, password):
+        """
+        Sign into the XUI reseller panel and return a fresh PHPSESSID.
+
+        Posts to `{XUI_URL}/login` the same way the browser form does, then
+        reads the session cookie. Raises XUIClientError on bad credentials.
+        """
+        username = (username or "").strip()
+        password = password or ""
+        if not username or not password:
+            raise XUIClientError(
+                "XUI username and password are required. Set XUI_USERNAME / "
+                "XUI_PASSWORD in .env, or enter them in the XUI Sync modal."
+            )
+
+        base_url = os.getenv("XUI_URL", cls.DEFAULT_BASE_URL).rstrip("/")
+        session = requests.Session()
+        session.headers.update({
+            "User-Agent": cls.DEFAULT_UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Origin": "https://iptvottawa.ca",
+            "Referer": f"{base_url}/login",
+        })
+
+        def _extract_phpsessid(jar):
+            # Prefer cookies scoped to the panel path when multiple exist
+            matches = []
+            for cookie in jar:
+                if cookie.name == "PHPSESSID" and cookie.value:
+                    matches.append(cookie)
+            if not matches:
+                return ""
+            matches.sort(key=lambda c: (0 if "/SCHSEGZi" in (c.path or "") else 1, -len(c.path or "")))
+            return matches[0].value
+
+        def _login_error_hint(html):
+            text = html or ""
+            for pat in (
+                r'class=["\'][^"\']*alert[^"\']*["\'][^>]*>(.*?)</div>',
+                r'id=["\'][^"\']*error[^"\']*["\'][^>]*>(.*?)</',
+                r'data-notify=["\'][^"\']*["\'][^>]*>(.*?)</',
+            ):
+                m = re.search(pat, text, re.I | re.S)
+                if m:
+                    cleaned = re.sub(r"<[^>]+>", " ", m.group(1))
+                    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+                    if cleaned:
+                        return cleaned[:180]
+            return ""
+
+        # Establish initial PHPSESSID (panel issues one on the login page)
+        session.get(f"{base_url}/login", timeout=20, allow_redirects=True)
+
+        # XUI's submit button is name="login" — many builds only process POST when that key is present.
+        resp = session.post(
+            f"{base_url}/login",
+            data={
+                "referrer": "",
+                "username": username,
+                "password": password,
+                "login": "Login",
+            },
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Referer": f"{base_url}/login",
+            },
+            timeout=20,
+            allow_redirects=True,
+        )
+
+        still_on_login = "/login" in (resp.url or "") and 'name="password"' in (resp.text or "")
+        if still_on_login or resp.status_code >= 400:
+            hint = _login_error_hint(resp.text)
+            raise XUIClientError(
+                "XUI login failed — check username/password"
+                + (f" ({hint})" if hint else "")
+                + ". You do not need to log out of Chrome first."
+            )
+
+        phpsessid = session.cookies.get("PHPSESSID") or _extract_phpsessid(session.cookies)
+        if not phpsessid:
+            raise XUIClientError("XUI login appeared to succeed but no PHPSESSID cookie was returned.")
+
+        # Confirm the new session can reach the dashboard
+        probe = session.get(f"{base_url}/dashboard", timeout=20, allow_redirects=True)
+        if "/login" in probe.url or 'name="password"' in probe.text:
+            raise XUIClientError(
+                "XUI login returned a session that could not open the dashboard. "
+                "Try Sign in again; a previous browser session is not required."
+            )
+
+        return phpsessid
 
     def match_existing_tier(self, months, orig_package=""):
         """Infer the appropriate XUI package ID, label, credit cost, and duration string."""

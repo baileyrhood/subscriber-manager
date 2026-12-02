@@ -94,6 +94,7 @@ Copy or edit `.env` (never commit it). Common keys:
 | `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Admin login |
 | `STAFF_USER`, `STAFF_PASSWORD_HASH` | Limited staff login |
 | `XUI_URL`, `XUI_MEMBER_ID`, `XUI_PHPSESSID`, `XUI_ENABLED` | XUI defaults (session also stored in DB settings) |
+| `XUI_USERNAME`, `XUI_PASSWORD` | Reseller panel login for automatic PHPSESSID fetch / refresh |
 | `WEBPLAYER_URL` | e.g. `https://iptvottawa.ca/webplayer` |
 | `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
 | `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
@@ -130,11 +131,23 @@ podman run -d \
 
 ## XUI Sync
 
-1. Log into the XUI panel in Chrome.
-2. Copy the `PHPSESSID` cookie.
-3. **XUI → XUI Sync / Session** → paste session → Save & Verify.
-4. With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
-   after live expiration checks (including the rolling 14-day renewal window).
+**Automatic (preferred)**
+
+1. Put your reseller credentials in `.env`:
+   `XUI_USERNAME=...` and `XUI_PASSWORD=...`
+2. Open **XUI → XUI Sync / Session** → **Sign in & Save Session**
+   (leave password blank in the modal to use the `.env` password).
+3. The app POSTs to the panel login form, stores the new `PHPSESSID`, and verifies
+   the dashboard. If a saved cookie later expires, XUI API calls refresh it the
+   same way when env credentials are present.
+
+**Manual fallback**
+
+1. Log into the XUI panel in Chrome and copy the `PHPSESSID` cookie.
+2. **XUI → XUI Sync / Session** → Advanced → paste → Save & Verify Cookie.
+
+With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
+after live expiration checks (including the rolling 14-day renewal window).
 
 ## Expired XUI
 
@@ -177,6 +190,7 @@ Coverage in `tests/`:
 - Dropdown nav visibility by role
 - Test Service bridge (top-level login, no iframe auth)
 - Expired XUI scan + mark-notified (fake `XUIClient`)
+- XUI automated login / PHPSESSID refresh (HTTP mocked)
 - Date/email helpers
 
 UI popups that need a real browser (Gmail compose, live webplayer cookie login) stay manual.
