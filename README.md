@@ -9,6 +9,22 @@ This repository is the **local Podman** source of truth. OpenShift deployment
 lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 `./sync-from-podman.sh`).
 
+## Screenshots
+
+Admin UI captures (no customer table / secrets shown):
+
+| Login | Dashboard nav |
+|---|---|
+| ![Login](docs/images/01-login.png) | ![Dashboard nav](docs/images/02-dashboard-nav.png) |
+
+| XUI menu | XUI Sync (auto login) |
+|---|---|
+| ![XUI dropdown](docs/images/03-xui-dropdown.png) | ![XUI Sync modal](docs/images/04-xui-sync-modal.png) |
+
+| Test Service | Expired XUI |
+|---|---|
+| ![Test Service](docs/images/05-test-service-modal.png) | ![Expired XUI](docs/images/06-expired-xui-modal.png) |
+
 ## Features
 
 - **Grouped dropdown nav** — admin menus: XUI / Subscribers / Email / Service / System; staff: Subscribers / Service
@@ -74,6 +90,7 @@ templates/
   test_service.html     # Webplayer auto-login bridge
 tests/                  # pytest regression suite (mocked DB/XUI)
 scripts/run-tests.sh    # pip install + pytest helper
+docs/images/            # README screenshots
 deploy.sh               # Podman pod + MySQL + web rebuild
 Dockerfile
 init.sql                # DB bootstrap
