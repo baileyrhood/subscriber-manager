@@ -121,8 +121,9 @@ podman run -d \
 
 1. Click **Test Service** in the dashboard (staff or admin).
 2. Confirm or override username; leave password blank to use `TEST_SERVICE_PASSWORD`.
-3. **Open Webplayer** launches a 16:9 popup, signs in via `login.php`, then opens
-   `TEST_SERVICE_LANDING_URL` (default Live Sports category).
+3. **Open Webplayer** launches a 16:9 popup, signs in with a **top-level** POST to
+   `login.php` (iframe login breaks under third-party cookie blocking), then the
+   opener navigates the popup to `TEST_SERVICE_LANDING_URL` (default Live Sports).
 
 ## XUI Sync
 

@@ -2470,6 +2470,21 @@ function closeTestServiceModal() {
     if (modal) modal.classList.add("hidden");
 }
 
+// Bridge page posts here after arming top-level webplayer login; we then
+// navigate the named popup to Live Sports once first-party cookies can exist.
+window.addEventListener("message", function (event) {
+    if (event.origin !== window.location.origin) return;
+    if (!event.data || event.data.type !== "iptv-test-service-armed") return;
+    const landing = event.data.landing;
+    if (!landing) return;
+    const win = window.open("", "iptvTestService");
+    setTimeout(function () {
+        try {
+            if (win && !win.closed) win.location.href = landing;
+        } catch (e) {}
+    }, 4000);
+});
+
 function launchTestServicePopup(event) {
     if (event) event.preventDefault();
 
