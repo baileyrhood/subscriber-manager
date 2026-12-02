@@ -11,7 +11,7 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 
 ## Screenshots
 
-Admin UI captures (no customer table / secrets shown):
+Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 
 | Login | Dashboard nav |
 |---|---|
@@ -24,6 +24,26 @@ Admin UI captures (no customer table / secrets shown):
 | Test Service | Expired XUI |
 |---|---|
 | ![Test Service](docs/images/05-test-service-modal.png) | ![Expired XUI](docs/images/06-expired-xui-modal.png) |
+
+| Subscribers menu | Email menu |
+|---|---|
+| ![Subscribers dropdown](docs/images/07-subscribers-dropdown.png) | ![Email dropdown](docs/images/08-email-dropdown.png) |
+
+| Service menu | System menu |
+|---|---|
+| ![Service dropdown](docs/images/09-service-dropdown.png) | ![System dropdown](docs/images/10-system-dropdown.png) |
+
+| Announcement Email | Restore DB |
+|---|---|
+| ![Announcement](docs/images/11-announcement-modal.png) | ![Restore DB](docs/images/12-restore-db-modal.png) |
+
+| Activity Log | Bulk Extend |
+|---|---|
+| ![Activity Log](docs/images/13-activity-log-modal.png) | ![Bulk Extend](docs/images/14-bulk-extend-modal.png) |
+
+| UserID Map | Notify Expiring |
+|---|---|
+| ![UserID Map](docs/images/15-userid-map-modal.png) | ![Notify Expiring](docs/images/16-notify-expiring-modal.png) |
 
 ## Features
 
