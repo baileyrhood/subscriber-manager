@@ -13,3 +13,7 @@ __pycache__/
 htmlcov/
 venv/
 .venv/
+
+# Telethon session (account login — never commit)
+tg_session/
+*.session

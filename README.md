@@ -140,7 +140,7 @@ Copy or edit `.env` (never commit it). Common keys:
 | `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
 | `STALE_XUI_MONTHS` | Months past XUI expiry before Expired XUI lists a line (default `3`) |
 | `STALE_DELETE_NOTICE_DAYS` | Days after warn email until suggested delete date (default `14`) |
-| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor defaults |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor (optional env; prefer UI / DB settings; never commit) |
 
 ## Local Podman deploy
 
@@ -278,7 +278,7 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 
 - Login sessions last up to 7 days when “remember me” is checked.
 - Activity log retains roughly one year of events.
-- Telegram needs a one-time Telethon session under `tg_session/` (not for commit of secrets; treat session files carefully).
+- Telegram needs a one-time Telethon session under `tg_session/` (gitignored; never commit `.session` files). Set API id/hash via admin UI or env — no secrets are hardcoded in the repo.
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
 - Unauthenticated `GET /healthz` returns DB probe JSON for container liveness/readiness
