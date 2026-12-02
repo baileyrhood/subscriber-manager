@@ -130,12 +130,12 @@ Copy or edit `.env` (never commit it). Common keys:
 | `TABLE_NAME` | Subscribers table name (default `subscribers`) |
 | `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Admin login |
 | `STAFF_USER`, `STAFF_PASSWORD_HASH` | Limited staff login |
-| `XUI_URL` | Reseller panel base (default `https://iptvottawa.ca/SCHSEGZi`) |
-| `XUI_MEMBER_ID` | Reseller member id used by some XUI calls (default `35`) |
+| `XUI_URL` | Reseller panel base URL (set in `.env`; no default in docs) |
+| `XUI_MEMBER_ID` | Reseller member id used by some XUI calls |
 | `XUI_PHPSESSID` | Optional bootstrap cookie (normally overwritten after Sign in) |
 | `XUI_ENABLED` | Default sync-on flag before first save in the UI |
 | `XUI_USERNAME`, `XUI_PASSWORD` | Reseller panel login for automatic PHPSESSID fetch / refresh |
-| `WEBPLAYER_URL` | e.g. `https://iptvottawa.ca/webplayer` |
+| `WEBPLAYER_URL` | Public webplayer base URL (set in `.env`) |
 | `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
 | `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
 | `STALE_XUI_MONTHS` | Months past XUI expiry before Expired XUI lists a line (default `3`) |
@@ -175,7 +175,7 @@ podman run -d \
 
 1. Put your reseller credentials in `.env`:
    ```bash
-   XUI_URL=https://iptvottawa.ca/SCHSEGZi
+   XUI_URL=https://your-xui-panel.example/path
    XUI_USERNAME=your_reseller_user
    XUI_PASSWORD=your_reseller_password
    ```
