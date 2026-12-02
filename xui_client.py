@@ -2,9 +2,12 @@
 XUI One Reseller Panel HTTP Client.
 
 Provides session-authenticated helpers to:
+- Sign into the reseller panel with username/password and capture a PHPSESSID
+  (same form POST the browser uses, including the `login` submit field).
 - Verify an active PHPSESSID session against the XUI dashboard.
 - Query live reseller credit balances (`owner_credits`).
 - List XUI lines expiring within a configurable window (excluding trial/disabled lines).
+- List long-expired lines for cleanup / deletion-warning workflows.
 - Safely extend existing lines while preserving package tier (Clean/Adult, VOD/No-VOD, MAG)
   and bouquet assignments.
 """

@@ -15,7 +15,7 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 - **Subscriber CRUD** — add, edit, search, filter (all / active / expiring / expired)
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
-- **XUI Sync** — PHPSESSID session, credits, lines expiring in 7 days, Find Next Slot
+- **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available)
 - **Expired XUI** — scan lines expired ~3+ months, select any account, Gmail deletion warnings (saved emails or one-time address), mark-notified tracking (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
@@ -39,7 +39,7 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 | Notify Expiring / Welcome / Email | ✓ | ✓ |
 | Test Service | ✓ | ✓ |
 | Telegram messages (read) | ✓ | ✓ |
-| XUI Sync / credits / extend / bulk extend | | ✓ |
+| XUI Sync (auto login / cookie) / credits / extend / bulk extend | | ✓ |
 | Expired XUI scan / warn | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
@@ -67,7 +67,7 @@ podman exec subscriber-web python -c "from werkzeug.security import generate_pas
 
 ```
 app.py                  # Flask routes, auth, XUI/Telegram/Test Service
-xui_client.py           # XUI panel client (session, credits, extend, slots)
+xui_client.py           # XUI panel client (login, session, credits, extend, slots)
 templates/
   login.html
   index.html            # Main dashboard
@@ -93,7 +93,10 @@ Copy or edit `.env` (never commit it). Common keys:
 | `TABLE_NAME` | Subscribers table name (default `subscribers`) |
 | `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Admin login |
 | `STAFF_USER`, `STAFF_PASSWORD_HASH` | Limited staff login |
-| `XUI_URL`, `XUI_MEMBER_ID`, `XUI_PHPSESSID`, `XUI_ENABLED` | XUI defaults (session also stored in DB settings) |
+| `XUI_URL` | Reseller panel base (default `https://iptvottawa.ca/SCHSEGZi`) |
+| `XUI_MEMBER_ID` | Reseller member id used by some XUI calls (default `35`) |
+| `XUI_PHPSESSID` | Optional bootstrap cookie (normally overwritten after Sign in) |
+| `XUI_ENABLED` | Default sync-on flag before first save in the UI |
 | `XUI_USERNAME`, `XUI_PASSWORD` | Reseller panel login for automatic PHPSESSID fetch / refresh |
 | `WEBPLAYER_URL` | e.g. `https://iptvottawa.ca/webplayer` |
 | `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
@@ -134,17 +137,28 @@ podman run -d \
 **Automatic (preferred)**
 
 1. Put your reseller credentials in `.env`:
-   `XUI_USERNAME=...` and `XUI_PASSWORD=...`
-2. Open **XUI → XUI Sync / Session** → **Sign in & Save Session**
-   (leave password blank in the modal to use the `.env` password).
-3. The app POSTs to the panel login form, stores the new `PHPSESSID`, and verifies
-   the dashboard. If a saved cookie later expires, XUI API calls refresh it the
-   same way when env credentials are present.
+   ```bash
+   XUI_URL=https://iptvottawa.ca/SCHSEGZi
+   XUI_USERNAME=your_reseller_user
+   XUI_PASSWORD=your_reseller_password
+   ```
+2. Rebuild/restart `subscriber-web` so the container picks up `.env` changes.
+3. Open **XUI → XUI Sync / Session** → **Sign in & Save Session**.
+   - You can type username/password in the modal for a one-shot login.
+   - Leave the modal password blank to use `XUI_PASSWORD` from `.env`.
+4. The app POSTs to the panel login form (including the `login` submit field),
+   stores the new `PHPSESSID`, and verifies the dashboard.
+5. Later, if the saved cookie expires and env credentials are set, XUI API calls
+   (`credits`, Expired XUI, extend, Find Next Slot, system status, etc.) refresh
+   the session automatically and write the new cookie into settings.
+
+You do **not** need to log out of Chrome first. A browser session and the app
+session can both be active.
 
 **Manual fallback**
 
 1. Log into the XUI panel in Chrome and copy the `PHPSESSID` cookie.
-2. **XUI → XUI Sync / Session** → Advanced → paste → Save & Verify Cookie.
+2. **XUI → XUI Sync / Session** → Advanced → paste → **Save & Verify Cookie**.
 
 With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
 after live expiration checks (including the rolling 14-day renewal window).
@@ -202,3 +216,5 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 - Telegram needs a one-time Telethon session under `tg_session/` (not for commit of secrets; treat session files carefully).
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
+- Changing `.env` requires recreating `subscriber-web` with `--env-file .env` (see rebuild commands above).
+- Prefer `./scripts/run-tests.sh` (or `pytest`) after auth, XUI, Test Service, or nav changes.
