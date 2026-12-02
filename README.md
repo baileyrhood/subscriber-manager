@@ -2,7 +2,7 @@
 
 Flask web app for managing IPTV subscriber records (MySQL/MariaDB), syncing line
 extensions with the XUI One reseller panel, sending Gmail-based renewals /
-announcements, monitoring Telegram support chat, and validating the public
+announcements, optional Telegram support-chat monitoring, and validating the public
 webplayer with a Test Service popup.
 
 This repository is the **local Podman** source of truth. OpenShift deployment
@@ -58,7 +58,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Announcement Email** — draft/send to active or all subscribers (admin)
 - **Welcome / onboarding email** — credentials + setup + optional PayPal links
 - **Test Service** — 16:9 popup that signs into the webplayer and opens Live Sports
-- **Telegram drawer** — live Hive support message monitor (Telethon)
+- **Telegram drawer** — live Hive support message monitor (Telethon; **disabled by default**, set `TELEGRAM_ENABLED=true` to turn on)
 - **Activity Log** — audited dashboard actions (1-year retention)
 - **DB Backup** — download a `.sql` dump of the subscribers table
 - **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin; `fetch` POST)
@@ -74,13 +74,13 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | UserID Map | ✓ | ✓ |
 | Notify Expiring / Welcome / Email | ✓ | ✓ |
 | Test Service | ✓ | ✓ |
-| Telegram messages (read) | ✓ | ✓ |
+| Telegram messages (read; if `TELEGRAM_ENABLED`) | ✓ | ✓ |
 | XUI Sync (auto login / cookie) / credits / extend / bulk extend | | ✓ |
 | Expired XUI scan / warn | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
 | Activity Log / Backup DB / Restore DB / system status | | ✓ |
-| Onboarding defaults / Telegram Setup | | ✓ |
+| Onboarding defaults / Telegram Setup (if enabled) | | ✓ |
 
 Staff credentials: `STAFF_USER` + `STAFF_PASSWORD_HASH` (or `STAFF_PASSWORD`).  
 Admin credentials: `ADMIN_USER` + `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`).
@@ -140,7 +140,8 @@ Copy or edit `.env` (never commit it). Common keys:
 | `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
 | `STALE_XUI_MONTHS` | Months past XUI expiry before Expired XUI lists a line (default `3`) |
 | `STALE_DELETE_NOTICE_DAYS` | Days after warn email until suggested delete date (default `14`) |
-| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor (optional env; prefer UI / DB settings; never commit) |
+| `TELEGRAM_ENABLED` | Enable Telegram drawer/API (`true`/`false`, default `false`) |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor (only used when enabled; prefer UI / DB settings; never commit) |
 
 ## Local Podman deploy
 
@@ -278,7 +279,7 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 
 - Login sessions last up to 7 days when “remember me” is checked.
 - Activity log retains roughly one year of events.
-- Telegram needs a one-time Telethon session under `tg_session/` (gitignored; never commit `.session` files). Set API id/hash via admin UI or env — no secrets are hardcoded in the repo.
+- Telegram is **off by default** (`TELEGRAM_ENABLED=false`). When enabled, it needs a one-time Telethon session under `tg_session/` (gitignored) and API id/hash via admin UI or env — no secrets are hardcoded in the repo.
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
 - Unauthenticated `GET /healthz` returns DB probe JSON for container liveness/readiness
