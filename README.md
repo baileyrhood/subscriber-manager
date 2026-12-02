@@ -72,10 +72,13 @@ templates/
   login.html
   index.html            # Main dashboard
   test_service.html     # Webplayer auto-login bridge
+tests/                  # pytest regression suite (mocked DB/XUI)
+scripts/run-tests.sh    # pip install + pytest helper
 deploy.sh               # Podman pod + MySQL + web rebuild
 Dockerfile
 init.sql                # DB bootstrap
 requirements.txt
+requirements-dev.txt    # pytest + runtime deps
 .env                    # Secrets (gitignored)
 ```
 
@@ -158,6 +161,25 @@ cd ../subscriber-manager-ocp
 ./sync-from-podman.sh ../subscriber-manager
 # then follow that repo's README (oc apply / secret / binary build)
 ```
+
+## Regression tests
+
+Flask route/API regression suite (mocked DB + mocked XUI — no live MySQL/XUI required):
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Coverage in `tests/`:
+
+- Auth / staff vs admin gates (backup, Expired XUI, system status)
+- Dropdown nav visibility by role
+- Test Service bridge (top-level login, no iframe auth)
+- Expired XUI scan + mark-notified (fake `XUIClient`)
+- Date/email helpers
+
+UI popups that need a real browser (Gmail compose, live webplayer cookie login) stay manual.
 
 ## Development notes
 

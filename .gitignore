@@ -7,3 +7,8 @@ __pycache__/
 *.json
 .DS_Store
 .vscode/
+.pytest_cache/
+.coverage
+htmlcov/
+venv/
+.venv/
