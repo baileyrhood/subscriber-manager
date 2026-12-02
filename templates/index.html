@@ -10,91 +10,195 @@
 
 <div class="max-w-7xl mx-auto p-6">
     <!-- Header & Search -->
-    <div class="flex flex-col md:flex-row md:items-stretch justify-between mb-6 gap-4">
-        <div class="md:shrink-0 md:self-center">
-            <h1 class="text-2xl font-bold text-slate-900">Subscriber Manager</h1>
-            <p class="text-sm text-slate-500">
-                Showing {{ subscribers|length }} record(s)
-                {% if current_user %}
-                <span class="text-slate-400">· signed in as {{ current_user }}{% if is_staff %} (limited){% endif %}</span>
-                {% endif %}
-            </p>
+    <div class="mb-6 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900">Subscriber Manager</h1>
+                <p class="text-sm text-slate-500">
+                    Showing {{ subscribers|length }} record(s)
+                    {% if current_user %}
+                    <span class="text-slate-400">· signed in as {{ current_user }}{% if is_staff %} (limited){% endif %}</span>
+                    {% endif %}
+                </p>
+            </div>
+            <a href="/logout"
+               class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center whitespace-nowrap min-w-[5.5rem]">
+                Logout
+            </a>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full md:w-auto md:mx-auto">
+        <nav class="flex flex-wrap md:flex-nowrap items-stretch gap-2 w-full" id="mainNavBar">
             {% if is_admin %}
-            <!-- Row 1: XUI & service -->
-            <button type="button" id="xuiSyncBtn" onclick="openXuiModal()"
-                    class="{{ 'bg-emerald-700 hover:bg-emerald-800' if xui_enabled and xui_phpsessid else 'bg-slate-600 hover:bg-slate-700' }} text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
-                <span>XUI Sync: {{ 'ON' if xui_enabled and xui_phpsessid else 'OFF' }}</span>
-                {% if xui_enabled and xui_phpsessid %}
-                <span id="xuiBtnCreditsBadge"
-                      class="px-1.5 py-0.5 text-xs font-semibold rounded bg-emerald-900/60 text-emerald-100 border border-emerald-500/40">
-                    {{ (xui_credits ~ ' cr') if xui_credits != '' else '...' }}
-                </span>
-                {% endif %}
-            </button>
-            <button type="button" onclick="openXuiExpiringModal()"
-                    class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
-                <span>XUI Expiring (7d)</span>
-            </button>
-            <button type="button" onclick="openTestServiceModal()"
-                    title="Open webplayer in a popup and sign in with test credentials"
-                    class="bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Test Service</span>
-            </button>
+            <!-- XUI -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn {{ 'bg-emerald-700 hover:bg-emerald-800' if xui_enabled and xui_phpsessid else 'bg-slate-600 hover:bg-slate-700' }} text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span class="inline-flex items-center gap-1 min-w-0 truncate">
+                        <span>XUI</span>
+                        <span class="opacity-80 text-[11px]">{{ 'ON' if xui_enabled and xui_phpsessid else 'OFF' }}</span>
+                        {% if xui_enabled and xui_phpsessid %}
+                        <span id="xuiBtnCreditsBadge"
+                              class="px-1.5 py-0.5 text-xs font-semibold rounded bg-emerald-900/60 text-emerald-100 border border-emerald-500/40">
+                            {{ (xui_credits ~ ' cr') if xui_credits != '' else '...' }}
+                        </span>
+                        {% endif %}
+                    </span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[14rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" id="xuiSyncBtn" onclick="closeAllNavDropdowns(); openXuiModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-emerald-50 font-medium">
+                        XUI Sync / Session
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openXuiExpiringModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-emerald-50">
+                        Expiring (7d)
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openStaleXuiModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-rose-50">
+                        Expired XUI
+                    </button>
+                </div>
+            </div>
 
-            <!-- Row 2: Subscriber batch & email -->
-            <button type="button" onclick="openUseridRefModal()"
-                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
-                <span>UserID Map</span>
-            </button>
-            <button type="button" onclick="openBulkExtendModal()"
-                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
-                <span>Bulk Extend ({{ bulk_extend_candidates|length }})</span>
-            </button>
-            <button type="button" onclick="openNotifyModal()"
-                    class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
-                <span>Notify Expiring This Month</span>
-                <span class="px-2 py-0.5 text-xs bg-amber-800 rounded-full">{{ counts.expiring_month }}</span>
-            </button>
+            <!-- Subscribers -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>Subscribers</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[15rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openUseridRefModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-slate-50">
+                        UserID Map
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openBulkExtendModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-indigo-50">
+                        Bulk Extend ({{ bulk_extend_candidates|length }})
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openNotifyModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-amber-50 inline-flex items-center justify-between gap-2">
+                        <span>Notify Expiring</span>
+                        <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-amber-100 text-amber-800">{{ counts.expiring_month }}</span>
+                    </button>
+                </div>
+            </div>
 
-            <!-- Row 3: Comms + admin utilities -->
-            <button type="button" onclick="openAnnouncementModal()"
-                    class="bg-sky-600 hover:bg-sky-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
-                <span>Announcement Email</span>
-            </button>
-            <button type="button" onclick="openActivityLogModal()"
-                    title="View recent dashboard activity and audit log"
-                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Activity Log</span>
-            </button>
-            <button type="button" onclick="downloadDbBackup()"
-                    title="Download a .sql backup of your subscribers database"
-                    class="bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Backup DB</span>
-            </button>
+            <!-- Email -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-sky-600 hover:bg-sky-700 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>Email</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[14rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openAnnouncementModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-sky-50">
+                        Announcement Email
+                    </button>
+                </div>
+            </div>
+
+            <!-- Service -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-teal-600 hover:bg-teal-700 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>Service</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[12rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openTestServiceModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-teal-50">
+                        Test Service
+                    </button>
+                </div>
+            </div>
+
+            <!-- System -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-slate-700 hover:bg-slate-800 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>System</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute right-0 left-auto top-full mt-1 z-40 min-w-[12rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openActivityLogModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-slate-50">
+                        Activity Log
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); downloadDbBackup()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-rose-700 hover:bg-rose-50 font-medium">
+                        Backup DB
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openRestoreDbModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-orange-800 hover:bg-orange-50 font-medium">
+                        Restore DB
+                    </button>
+                </div>
+            </div>
+
             {% else %}
-            <button type="button" onclick="openUseridRefModal()"
-                    class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap">
-                <span>UserID Map</span>
-            </button>
-            <button type="button" onclick="openTestServiceModal()"
-                    title="Open webplayer in a popup and sign in with test credentials"
-                    class="bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 text-sm shadow-sm whitespace-nowrap cursor-pointer">
-                <span>Test Service</span>
-            </button>
-            <button type="button" onclick="openNotifyModal()"
-                    class="bg-amber-600 hover:bg-amber-700 text-white font-medium px-4 py-2 rounded-lg transition inline-flex items-center justify-center gap-2 text-sm shadow-sm whitespace-nowrap">
-                <span>Notify Expiring This Month</span>
-                <span class="px-2 py-0.5 text-xs bg-amber-800 rounded-full">{{ counts.expiring_month }}</span>
-            </button>
+            <!-- Staff: Subscribers -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>Subscribers</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[15rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openUseridRefModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-slate-50">
+                        UserID Map
+                    </button>
+                    <button type="button" onclick="closeAllNavDropdowns(); openNotifyModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-amber-50 inline-flex items-center justify-between gap-2">
+                        <span>Notify Expiring</span>
+                        <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-amber-100 text-amber-800">{{ counts.expiring_month }}</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Staff: Service -->
+            <div class="nav-dd relative flex-1 min-w-[7.5rem]">
+                <button type="button" onclick="toggleNavDropdown(this)"
+                        class="nav-dd-btn bg-teal-600 hover:bg-teal-700 text-white font-medium px-2.5 py-2 rounded-lg transition inline-flex items-center justify-between gap-1.5 text-sm shadow-sm whitespace-nowrap h-full w-full">
+                    <span>Service</span>
+                    <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
+                </button>
+                <div class="nav-dd-menu hidden absolute left-0 top-full mt-1 z-40 min-w-[12rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openTestServiceModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-teal-50">
+                        Test Service
+                    </button>
+                </div>
+            </div>
             {% endif %}
-        </div>
-        <a href="/logout"
-           class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition text-sm inline-flex items-center justify-center whitespace-nowrap self-stretch md:min-w-[5.5rem] md:ml-auto">
-            Logout
-        </a>
+        </nav>
     </div>
+
+    <script>
+    function closeAllNavDropdowns() {
+        document.querySelectorAll(".nav-dd-menu").forEach(menu => menu.classList.add("hidden"));
+        document.querySelectorAll(".nav-dd-caret").forEach(c => { c.textContent = "▼"; });
+    }
+    function toggleNavDropdown(btn) {
+        const wrap = btn.closest(".nav-dd");
+        const menu = wrap ? wrap.querySelector(".nav-dd-menu") : null;
+        const caret = btn.querySelector(".nav-dd-caret");
+        const wasOpen = menu && !menu.classList.contains("hidden");
+        closeAllNavDropdowns();
+        if (menu && !wasOpen) {
+            menu.classList.remove("hidden");
+            if (caret) caret.textContent = "▲";
+        }
+    }
+    document.addEventListener("click", function (e) {
+        if (!e.target.closest(".nav-dd")) closeAllNavDropdowns();
+    });
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeAllNavDropdowns();
+    });
+    </script>
 
     {% if is_admin %}
     <!-- Live Service Status Strip (XUI Panel & Webplayer) -->
@@ -1504,6 +1608,333 @@ function confirmXuiExtend(months) {
 }
 </script>
 
+<!-- Stale XUI Accounts Modal (expired for N months) -->
+<div id="staleXuiModal" class="hidden fixed inset-0 bg-black/50 items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-5xl w-full max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h3 class="text-lg font-bold text-slate-900">Expired XUI Accounts</h3>
+                <p class="text-sm text-slate-500">XUI lines expired for a long time, with attached local subscribers — warn them before deletion.</p>
+            </div>
+            <button type="button" onclick="closeStaleXuiModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+        </div>
+
+        <div class="px-6 py-3 border-b border-slate-100 flex flex-wrap items-center gap-3 bg-slate-50">
+            <label class="text-xs font-semibold text-slate-600 uppercase">Expired at least</label>
+            <select id="staleMonthsSelect" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white">
+                <option value="1">1 month</option>
+                <option value="2">2 months</option>
+                <option value="3" selected>3 months</option>
+                <option value="6">6 months</option>
+                <option value="12">12 months</option>
+            </select>
+            <button type="button" onclick="loadStaleXuiData()"
+                    class="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg">
+                Scan XUI
+            </button>
+            <span id="staleScanMeta" class="text-xs text-slate-500"></span>
+            <span id="staleCountBadge" class="ml-auto px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">—</span>
+        </div>
+
+        <div id="staleXuiStatus" class="px-6 py-10 text-center text-sm text-slate-500">
+            Choose a threshold and click Scan XUI.
+        </div>
+
+        <div id="staleXuiBody" class="hidden flex-1 overflow-y-auto px-6 py-4">
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
+                        <tr>
+                            <th class="p-3 w-10"><input type="checkbox" id="staleSelectAll" onchange="toggleAllStale(this)" class="rounded border-slate-300"></th>
+                            <th class="p-3">XUI Account</th>
+                            <th class="p-3">Expired</th>
+                            <th class="p-3">Local Subscribers</th>
+                            <th class="p-3">Notice</th>
+                            <th class="p-3 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="staleXuiTbody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-slate-500">
+                Selected: <span id="staleSelectedCount" class="font-semibold">0</span> ·
+                Warning: account deleted in <span id="staleNoticeDaysLabel">14</span> days if not renewed
+            </p>
+            <div class="flex gap-2">
+                <button type="button" onclick="closeStaleXuiModal()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm">Close</button>
+                <button type="button" id="staleNotifySelectedBtn" onclick="notifySelectedStaleAccounts()"
+                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white rounded-lg text-sm font-semibold" disabled>
+                    Email Selected Users
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let staleAccountsCache = [];
+let staleNoticeDays = 14;
+let staleDeleteWarningDate = "";
+
+function openStaleXuiModal() {
+    const modal = document.getElementById("staleXuiModal");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    loadStaleXuiData();
+}
+
+function closeStaleXuiModal() {
+    const modal = document.getElementById("staleXuiModal");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+}
+
+function loadStaleXuiData() {
+    const months = document.getElementById("staleMonthsSelect").value || "3";
+    const statusEl = document.getElementById("staleXuiStatus");
+    const bodyEl = document.getElementById("staleXuiBody");
+    const badgeEl = document.getElementById("staleCountBadge");
+    const metaEl = document.getElementById("staleScanMeta");
+
+    statusEl.className = "px-6 py-10 text-center text-sm text-slate-500";
+    statusEl.textContent = "Scanning XUI for accounts expired ≥ " + months + " month(s)...";
+    statusEl.classList.remove("hidden");
+    bodyEl.classList.add("hidden");
+    badgeEl.textContent = "…";
+    metaEl.textContent = "";
+
+    fetch("/xui/stale-accounts?months=" + encodeURIComponent(months))
+        .then(r => r.json().then(data => ({ ok: r.ok, data })))
+        .then(({ ok, data }) => {
+            if (!ok || data.error) {
+                statusEl.className = "px-6 py-10 text-center text-sm text-rose-600 font-medium";
+                statusEl.textContent = data.error || "Failed to scan expired XUI accounts.";
+                badgeEl.textContent = "Error";
+                return;
+            }
+
+            staleAccountsCache = data.accounts || [];
+            staleNoticeDays = data.notice_days || 14;
+            staleDeleteWarningDate = data.delete_warning_date || "";
+            document.getElementById("staleNoticeDaysLabel").textContent = String(staleNoticeDays);
+            badgeEl.textContent = staleAccountsCache.length + " expired";
+            metaEl.textContent = "Scanned " + (data.scanned_at || "") + " · threshold " + data.months + " mo (" + data.stale_days + "d)";
+
+            if (staleAccountsCache.length === 0) {
+                statusEl.className = "px-6 py-10 text-center text-sm text-emerald-700 font-medium";
+                statusEl.textContent = "No XUI accounts have been expired for ≥ " + data.months + " month(s).";
+                return;
+            }
+
+            statusEl.classList.add("hidden");
+            bodyEl.classList.remove("hidden");
+            renderStaleXuiTable();
+            updateStaleSelection();
+        })
+        .catch(() => {
+            statusEl.className = "px-6 py-10 text-center text-sm text-rose-600 font-medium";
+            statusEl.textContent = "Network error while scanning XUI.";
+        });
+}
+
+function escapeHtml(str) {
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function renderStaleXuiTable() {
+    const tbody = document.getElementById("staleXuiTbody");
+    tbody.innerHTML = "";
+    staleAccountsCache.forEach((acct, idx) => {
+        const locals = acct.local_subscribers || [];
+        const localHtml = locals.length
+            ? locals.map(s => {
+                const name = escapeHtml(((s.firstname || "") + " " + (s.lastname || "")).trim() || "—");
+                const email = escapeHtml(s.email || "no email");
+                return `<div class="text-xs"><span class="font-medium text-slate-800">${name}</span> <span class="text-slate-500">&lt;${email}&gt;</span></div>`;
+            }).join("")
+            : `<span class="text-xs text-slate-400 italic">No local subscribers</span>`;
+
+        const noticeHtml = acct.notified_at
+            ? `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">Warned ${escapeHtml(acct.notified_at)}<br>Delete after ${escapeHtml(acct.delete_after || "")}</span>`
+            : `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600">Not warned yet</span>`;
+
+        const canEmail = (acct.email_count || 0) > 0;
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50 align-top";
+        tr.innerHTML = `
+            <td class="p-3">
+                <input type="checkbox" class="stale-acct-cb rounded border-slate-300" data-idx="${idx}"
+                       ${canEmail ? "" : "disabled"} onchange="updateStaleSelection()">
+            </td>
+            <td class="p-3">
+                <div class="font-mono text-xs font-semibold text-slate-900">${escapeHtml(acct.username)}</div>
+                <div class="text-[11px] text-slate-500">${escapeHtml(acct.status || "")} · max ${escapeHtml(acct.max_connections || "1")}</div>
+            </td>
+            <td class="p-3">
+                <div class="text-xs font-mono text-slate-700">${escapeHtml(acct.exp_date)}</div>
+                <div class="mt-1"><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800">${escapeHtml(acct.days_expired)}d / ~${escapeHtml(acct.months_expired)}mo</span></div>
+            </td>
+            <td class="p-3 space-y-0.5">${localHtml}</td>
+            <td class="p-3">${noticeHtml}</td>
+            <td class="p-3 text-right whitespace-nowrap">
+                <button type="button" ${canEmail ? "" : "disabled"}
+                        onclick="notifyStaleAccount(${idx})"
+                        class="px-2.5 py-1.5 text-xs font-semibold rounded-lg ${canEmail ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-slate-100 text-slate-400 cursor-not-allowed"}">
+                    Email users
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function toggleAllStale(master) {
+    document.querySelectorAll(".stale-acct-cb:not(:disabled)").forEach(cb => { cb.checked = master.checked; });
+    updateStaleSelection();
+}
+
+function updateStaleSelection() {
+    const count = document.querySelectorAll(".stale-acct-cb:checked").length;
+    document.getElementById("staleSelectedCount").textContent = String(count);
+    document.getElementById("staleNotifySelectedBtn").disabled = count === 0;
+}
+
+function buildStaleWarningEmail(sub, acct) {
+    const first = (sub.firstname || "there").trim() || "there";
+    const userid = acct.username || "your account";
+    const exp = acct.exp_date || "an earlier date";
+    const months = acct.months_expired || "";
+    const deleteBy = staleDeleteWarningDate || acct.delete_after || "two weeks";
+    const subject = "Account deletion notice (" + userid + ")";
+    const body = [
+        "Hi " + first + ",",
+        "",
+        "Your subscription account (" + userid + ") expired on " + exp + " and has been inactive for over " + months + " month(s).",
+        "",
+        "If the account is not renewed within 2 weeks (by " + deleteBy + "), it will be deleted and the username may be reassigned.",
+        "",
+        "Please reply to this email if you would like to renew or keep the account.",
+        "",
+        "Thanks,",
+        "Ottawa IPTV"
+    ].join("\n");
+    return { subject, body, to: (sub.email || "").trim() };
+}
+
+function openStaleGmail(subject, body, to, bcc) {
+    let url = "https://mail.google.com/mail/?authuser=613koditv@gmail.com&view=cm&fs=1"
+        + "&su=" + encodeURIComponent(subject)
+        + "&body=" + encodeURIComponent(body).replace(/%0A/g, "%0D%0A");
+    if (to) url += "&to=" + encodeURIComponent(to);
+    if (bcc) url += "&bcc=" + encodeURIComponent(bcc);
+    if (url.length > 1950) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(body).catch(() => {});
+        }
+        url = "https://mail.google.com/mail/?authuser=613koditv@gmail.com&view=cm&fs=1"
+            + "&su=" + encodeURIComponent(subject)
+            + (to ? "&to=" + encodeURIComponent(to) : "")
+            + (bcc ? "&bcc=" + encodeURIComponent(bcc) : "");
+        window.open(url, "_blank", "noopener,noreferrer");
+        alert("Email body was copied to your clipboard — paste it into the compose window (Cmd+V).");
+        return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function markStaleNotified(usernames) {
+    return fetch("/xui/stale-accounts/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ usernames: usernames, notice_days: staleNoticeDays })
+    }).then(r => r.json());
+}
+
+function notifyStaleAccount(idx) {
+    const acct = staleAccountsCache[idx];
+    if (!acct) return;
+    const recipients = (acct.local_subscribers || []).filter(s => s.has_valid_email);
+    if (!recipients.length) {
+        alert("No valid email addresses for local users on " + acct.username);
+        return;
+    }
+
+    // Open one compose per recipient so each gets a personalized greeting
+    recipients.forEach((sub, i) => {
+        const mail = buildStaleWarningEmail(sub, acct);
+        setTimeout(() => openStaleGmail(mail.subject, mail.body, mail.to, ""), i * 400);
+    });
+
+    if (typeof logClientEvent === "function") {
+        logClientEvent("Email", "Opened Stale Account Deletion Warning",
+            acct.username + " → " + recipients.length + " recipient(s)");
+    }
+
+    markStaleNotified([acct.username]).then(() => loadStaleXuiData());
+}
+
+function notifySelectedStaleAccounts() {
+    const selected = [...document.querySelectorAll(".stale-acct-cb:checked")].map(cb => Number(cb.dataset.idx));
+    const accts = selected.map(i => staleAccountsCache[i]).filter(Boolean);
+    if (!accts.length) return;
+
+    const allRecipients = [];
+    accts.forEach(acct => {
+        (acct.local_subscribers || []).forEach(sub => {
+            if (sub.has_valid_email) {
+                allRecipients.push({ sub, acct });
+            }
+        });
+    });
+    if (!allRecipients.length) {
+        alert("Selected accounts have no valid local emails.");
+        return;
+    }
+
+    // Prefer BCC bulk when many recipients share the same template shape
+    if (allRecipients.length === 1) {
+        const { sub, acct } = allRecipients[0];
+        const mail = buildStaleWarningEmail(sub, acct);
+        openStaleGmail(mail.subject, mail.body, mail.to, "");
+    } else {
+        const bcc = [...new Set(allRecipients.map(r => r.sub.email.trim()))].join(",");
+        const sample = allRecipients[0];
+        const mail = buildStaleWarningEmail(
+            { firstname: "there", email: "" },
+            { username: "your account", exp_date: sample.acct.exp_date, months_expired: sample.acct.months_expired }
+        );
+        const subject = "Account deletion notice — inactive subscriptions";
+        const body = [
+            "Hi,",
+            "",
+            "Our records show one or more of your subscription accounts have been expired for several months.",
+            "",
+            "If the account is not renewed within 2 weeks (by " + (staleDeleteWarningDate || "the notice date") + "), it will be deleted and the username may be reassigned.",
+            "",
+            "Please reply to this email with your User ID if you would like to renew.",
+            "",
+            "Thanks,",
+            "Ottawa IPTV"
+        ].join("\n");
+        openStaleGmail(subject, body, "", bcc);
+    }
+
+    if (typeof logClientEvent === "function") {
+        logClientEvent("Email", "Opened Bulk Stale Account Warnings",
+            accts.length + " XUI account(s), " + allRecipients.length + " recipient(s)");
+    }
+
+    markStaleNotified(accts.map(a => a.username)).then(() => loadStaleXuiData());
+}
+</script>
+
 
 <script>
 let cachedSlotState = { key: "", candidates: [], index: 0 };
@@ -1946,6 +2377,91 @@ function downloadDbBackup() {
     if (chosen === null) return; // User clicked Cancel
     const trimmed = chosen.trim() || defaultName;
     window.location.href = "/backup-db?filename=" + encodeURIComponent(trimmed);
+}
+
+</script>
+
+<!-- Restore Database Modal -->
+<div id="restoreDbModal" class="hidden fixed inset-0 bg-black/50 items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+        <div class="flex items-start justify-between gap-3 mb-4">
+            <div>
+                <h3 class="text-lg font-bold text-slate-900">Restore Database</h3>
+                <p class="text-xs text-slate-500 mt-1">Upload a .sql file created by <strong>Backup DB</strong>. This replaces the current subscribers table.</p>
+            </div>
+            <button type="button" onclick="closeRestoreDbModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold leading-none">&times;</button>
+        </div>
+        <form id="restoreDbForm" method="POST" action="/restore-db" enctype="multipart/form-data"
+              class="space-y-4" autocomplete="off" onsubmit="return submitRestoreDb(event)">
+            <div>
+                <label for="restoreDbFile" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Backup file (.sql)</label>
+                <input type="file" id="restoreDbFile" name="backup_file" accept=".sql,text/plain,application/sql"
+                       class="w-full text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-orange-50 file:text-orange-800 file:font-semibold hover:file:bg-orange-100"
+                       required>
+            </div>
+            <label class="flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                <input type="checkbox" id="restoreDbConfirm" name="confirm" value="yes" class="mt-0.5 rounded border-slate-300 text-orange-700 focus:ring-orange-500">
+                <span>I understand this will <strong>overwrite</strong> all current subscriber records with the backup contents.</span>
+            </label>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="closeRestoreDbModal()"
+                        class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm font-medium">Cancel</button>
+                <button type="submit"
+                        class="px-4 py-2 bg-orange-700 hover:bg-orange-800 text-white rounded-lg text-sm font-semibold">
+                    Restore Now
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openRestoreDbModal() {
+    const modal = document.getElementById("restoreDbModal");
+    const form = document.getElementById("restoreDbForm");
+    const confirm = document.getElementById("restoreDbConfirm");
+    const fileInput = document.getElementById("restoreDbFile");
+    if (form) form.reset();
+    if (confirm) confirm.checked = false;
+    if (fileInput) fileInput.value = "";
+    if (modal) {
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    }
+}
+
+function closeRestoreDbModal() {
+    const modal = document.getElementById("restoreDbModal");
+    if (modal) {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    }
+}
+
+function submitRestoreDb(event) {
+    const confirm = document.getElementById("restoreDbConfirm");
+    const fileInput = document.getElementById("restoreDbFile");
+    if (!fileInput || !fileInput.files || !fileInput.files.length) {
+        event.preventDefault();
+        alert("Choose a .sql backup file first.");
+        return false;
+    }
+    const name = fileInput.files[0].name || "";
+    if (!name.toLowerCase().endsWith(".sql")) {
+        event.preventDefault();
+        alert("File must end with .sql");
+        return false;
+    }
+    if (!confirm || !confirm.checked) {
+        event.preventDefault();
+        alert("Check the confirmation box to proceed with restore.");
+        return false;
+    }
+    if (!window.confirm("This will REPLACE the current subscribers table with the backup.\n\nContinue?")) {
+        event.preventDefault();
+        return false;
+    }
+    return true;
 }
 </script>
 

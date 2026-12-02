@@ -245,6 +245,87 @@ class XUIClient:
         results.sort(key=lambda x: x["exp_date"])
         return results
 
+    def get_lines_expired_longer_than(self, days=90, include_disabled=True):
+        """
+        Fetch non-trial XUI lines whose expiration date is at least `days` in the past.
+        Used for long-stale account cleanup notices.
+        """
+        self.verify_session()
+        ajax_headers = {
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self.base_url}/lines",
+        }
+        all_rows = []
+        start = 0
+        page_size = 500
+
+        while True:
+            params = {
+                "id": "lines",
+                "action": "lines",
+                "start": start,
+                "length": page_size,
+            }
+            r = self.session.get(f"{self.base_url}/table.php", params=params, headers=ajax_headers, timeout=20)
+            r.raise_for_status()
+            payload = r.json()
+            rows = payload.get("data", []) if isinstance(payload, dict) else []
+            if not rows:
+                break
+            all_rows.extend(rows)
+            if len(rows) < page_size:
+                break
+            start += page_size
+
+        now = datetime.now()
+        cutoff = now - timedelta(days=max(1, int(days)))
+        results = []
+
+        def strip_html(val):
+            txt = re.sub(r"<br\s*/?>", " ", str(val or ""), flags=re.IGNORECASE)
+            txt = re.sub(r"<[^>]+>", "", txt)
+            return re.sub(r"\s+", " ", txt).strip()
+
+        for row in all_rows:
+            if not isinstance(row, list) or len(row) < 10:
+                continue
+            line_id = strip_html(row[0])
+            username = strip_html(row[1])
+            owner = strip_html(row[3])
+            status_html = str(row[4] or "")
+            trial_html = str(row[5] or "")
+            max_conn = strip_html(row[8]) if len(row) > 8 else "1"
+            exp_clean = strip_html(row[9])
+
+            if "fa-check" in trial_html.lower() and "text-success" in trial_html.lower():
+                continue
+
+            is_disabled = ("disabled" in status_html.lower() or "banned" in status_html.lower())
+            if is_disabled and not include_disabled:
+                continue
+
+            exp_dt = self.parse_xui_exp(exp_clean)
+            if not exp_dt or exp_dt > cutoff:
+                continue
+
+            days_expired = max(0, int((now - exp_dt).total_seconds() // 86400))
+            status_m = re.search(r'''title=["']([^"']+)["']''', status_html, re.IGNORECASE)
+            status_label = status_m.group(1) if status_m else ("Disabled" if is_disabled else "Expired")
+            results.append({
+                "line_id": line_id,
+                "username": username,
+                "owner": owner,
+                "status": status_label,
+                "is_disabled": is_disabled,
+                "max_connections": max_conn,
+                "exp_date": exp_dt.strftime("%Y-%m-%d %H:%M"),
+                "days_expired": days_expired,
+                "months_expired": round(days_expired / 30.0, 1),
+            })
+
+        results.sort(key=lambda x: x["exp_date"])
+        return results
+
     def find_line_id(self, username):
         """Look up the numeric XUI line ID for an exact username match."""
         if not username:

@@ -9,6 +9,7 @@ line extensions with the XUI One reseller panel.
 
 import hmac
 from werkzeug.security import check_password_hash
+import json
 import os
 import re
 import calendar
@@ -71,8 +72,11 @@ ADMIN_ONLY_ENDPOINTS = {
     "delete_subscriber",
     "xui_credits",
     "xui_expiring_week",
+    "xui_stale_accounts",
+    "xui_stale_mark_notified",
     "xui_extend_week",
     "backup_database",
+    "restore_database",
     "get_events",
     "clear_events",
     "system_status",
@@ -135,6 +139,7 @@ def forbid_staff_response():
         or request.path.startswith("/events")
         or request.path.startswith("/system-status")
         or request.path.startswith("/backup-db")
+        or request.path.startswith("/restore-db")
         or request.accept_mimetypes.best == "application/json"
     )
     if wants_json:
@@ -918,6 +923,175 @@ def xui_expiring_week():
         conn.close()
 
 
+def _load_stale_notice_map(conn):
+    raw = get_setting(conn, "stale_xui_notices", "{}")
+    try:
+        data = json.loads(raw or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_stale_notice_map(conn, notice_map):
+    set_setting(conn, "stale_xui_notices", json.dumps(notice_map))
+
+
+@app.route("/xui/stale-accounts", methods=["GET"])
+def xui_stale_accounts():
+    """
+    Find XUI lines expired for at least N months (default 3), map attached local
+    subscribers by userid, and return deletion-warning metadata.
+    """
+    if "user" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    try:
+        months = int(request.args.get("months") or os.getenv("STALE_XUI_MONTHS", "3"))
+    except ValueError:
+        months = 3
+    months = max(1, min(months, 36))
+    stale_days = months * 30
+
+    try:
+        notice_days = int(os.getenv("STALE_DELETE_NOTICE_DAYS", "14"))
+    except ValueError:
+        notice_days = 14
+    notice_days = max(1, min(notice_days, 90))
+
+    conn = get_db_connection()
+    try:
+        xui_phpsessid = get_setting(conn, "xui_phpsessid", os.getenv("XUI_PHPSESSID", ""))
+        xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
+        if not xui_enabled:
+            return jsonify({"error": "XUI sync is currently disabled."}), 400
+
+        client = XUIClient(xui_phpsessid)
+        lines = client.get_lines_expired_longer_than(days=stale_days, include_disabled=True)
+        notice_map = _load_stale_notice_map(conn)
+
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            f"SELECT id, firstname, lastname, email, userid, expirydate, connections "
+            f"FROM {TABLE} WHERE userid IS NOT NULL AND userid != ''"
+        )
+        local_by_uid = {}
+        for row in cursor.fetchall():
+            uid_key = (row.get("userid") or "").strip().lower()
+            if not uid_key:
+                continue
+            local_by_uid.setdefault(uid_key, []).append(row)
+        cursor.close()
+
+        today = date.today()
+        accounts = []
+        for item in lines:
+            uname = (item.get("username") or "").strip()
+            locals_for_uid = local_by_uid.get(uname.lower(), [])
+            local_subscribers = []
+            for sub in locals_for_uid:
+                email = (sub.get("email") or "").strip()
+                local_subscribers.append({
+                    "id": sub["id"],
+                    "firstname": sub.get("firstname") or "",
+                    "lastname": sub.get("lastname") or "",
+                    "email": email,
+                    "has_valid_email": bool(email and "@" in email and "." in email.split("@")[-1]),
+                    "expirydate": sub.get("expirydate") or "",
+                    "connections": sub.get("connections") or 1,
+                })
+
+            prior = notice_map.get(uname.lower(), {}) if isinstance(notice_map.get(uname.lower(), {}), dict) else {}
+            notified_at = prior.get("notified_at") or ""
+            delete_after = prior.get("delete_after") or ""
+            accounts.append({
+                **item,
+                "local_subscribers": local_subscribers,
+                "local_count": len(local_subscribers),
+                "email_count": sum(1 for s in local_subscribers if s["has_valid_email"]),
+                "notified_at": notified_at,
+                "delete_after": delete_after,
+                "notice_pending": bool(notified_at),
+            })
+
+        # Cache latest scan summary (account names + counts) without spamming Activity Log
+        set_setting(
+            conn,
+            "stale_xui_last_scan",
+            json.dumps({
+                "scanned_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "months": months,
+                "count": len(accounts),
+                "usernames": [a["username"] for a in accounts],
+            }),
+        )
+
+        return jsonify({
+            "months": months,
+            "stale_days": stale_days,
+            "notice_days": notice_days,
+            "delete_warning_date": (today + timedelta(days=notice_days)).isoformat(),
+            "count": len(accounts),
+            "accounts": accounts,
+            "scanned_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        })
+    except XUIClientError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Unexpected XUI error: {e}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/xui/stale-accounts/notify", methods=["POST"])
+def xui_stale_mark_notified():
+    """Record that deletion-warning notices were opened/sent for stale XUI accounts."""
+    if "user" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    usernames = payload.get("usernames") or []
+    if isinstance(usernames, str):
+        usernames = [usernames]
+    usernames = [str(u).strip() for u in usernames if str(u).strip()]
+    if not usernames:
+        return jsonify({"error": "No usernames provided."}), 400
+
+    try:
+        notice_days = int(payload.get("notice_days") or os.getenv("STALE_DELETE_NOTICE_DAYS", "14"))
+    except ValueError:
+        notice_days = 14
+    notice_days = max(1, min(notice_days, 90))
+    delete_after = (date.today() + timedelta(days=notice_days)).isoformat()
+    notified_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_db_connection()
+    try:
+        notice_map = _load_stale_notice_map(conn)
+        for uname in usernames:
+            notice_map[uname.lower()] = {
+                "username": uname,
+                "notified_at": notified_at,
+                "delete_after": delete_after,
+            }
+        _save_stale_notice_map(conn, notice_map)
+        log_event(
+            "Renewal / XUI",
+            "Sent Stale Account Deletion Warnings",
+            f"Marked {len(usernames)} stale XUI account(s) notified · delete after {delete_after}: "
+            + ", ".join(usernames[:12])
+            + ("..." if len(usernames) > 12 else ""),
+            conn=conn,
+        )
+        return jsonify({
+            "ok": True,
+            "notified_at": notified_at,
+            "delete_after": delete_after,
+            "count": len(usernames),
+        })
+    finally:
+        conn.close()
+
+
 @app.route("/xui/extend-week", methods=["POST"])
 def xui_extend_week():
     """Extend selected XUI lines after verifying available reseller credits (XUI-only)."""
@@ -1211,6 +1385,123 @@ def backup_database():
         cursor.close()
         conn.close()
 
+
+@app.route("/restore-db", methods=["POST"])
+def restore_database():
+    """
+    Restore the subscribers table from an uploaded .sql backup produced by /backup-db.
+    Destructive: replaces the current subscribers table. Admin only.
+    """
+    if "user" not in session:
+        return redirect(url_for("login"))
+
+    confirm = (request.form.get("confirm") or "").strip().lower()
+    if confirm not in ("yes", "on", "true", "1"):
+        flash("Restore cancelled — confirmation required.", "warning")
+        return redirect(url_for("index"))
+
+    upload = request.files.get("backup_file")
+    if not upload or not upload.filename:
+        flash("No backup file selected.", "warning")
+        return redirect(url_for("index"))
+
+    filename = os.path.basename(upload.filename).strip()
+    if not filename.lower().endswith(".sql"):
+        flash("Backup file must be a .sql file.", "warning")
+        return redirect(url_for("index"))
+
+    raw = upload.read()
+    max_bytes = int(os.getenv("RESTORE_MAX_BYTES", str(20 * 1024 * 1024)))
+    if len(raw) > max_bytes:
+        flash(f"Backup file too large (max {max_bytes // (1024 * 1024)} MB).", "warning")
+        return redirect(url_for("index"))
+
+    try:
+        sql_text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            sql_text = raw.decode("latin-1")
+        except Exception:
+            flash("Could not read backup file as text.", "warning")
+            return redirect(url_for("index"))
+
+    sql_text = sql_text.strip()
+    if not sql_text:
+        flash("Backup file is empty.", "warning")
+        return redirect(url_for("index"))
+
+    # Basic safety: must target our subscribers table and look like our dump format
+    table_token = f"`{TABLE}`"
+    if table_token not in sql_text and f" {TABLE} " not in sql_text:
+        flash(f"Backup does not appear to reference table `{TABLE}`.", "warning")
+        return redirect(url_for("index"))
+    if "DROP TABLE" not in sql_text.upper() or "CREATE TABLE" not in sql_text.upper():
+        flash("Backup must include DROP TABLE / CREATE TABLE statements (exported by Backup DB).", "warning")
+        return redirect(url_for("index"))
+
+    # Block dangerous multi-DB / privilege statements
+    banned = (
+        "DROP DATABASE",
+        "CREATE DATABASE",
+        "ALTER USER",
+        "CREATE USER",
+        "GRANT ",
+        "REVOKE ",
+        "LOAD_FILE",
+        "INTO OUTFILE",
+        "INTO DUMPFILE",
+    )
+    upper_sql = sql_text.upper()
+    for token in banned:
+        if token in upper_sql:
+            flash(f"Backup rejected — contains disallowed statement ({token.strip()}).", "warning")
+            return redirect(url_for("index"))
+
+    conn = get_db_connection()
+    cursor = None
+    try:
+        # Count rows before for the log
+        cursor = conn.cursor()
+        try:
+            cursor.execute(f"SELECT COUNT(*) FROM `{TABLE}`")
+            before_count = cursor.fetchone()[0]
+        except Exception:
+            before_count = None
+
+        # Execute dump (may contain multiple statements)
+        results = cursor.execute(sql_text, multi=True)
+        if results is not None:
+            for result in results:
+                if result.with_rows:
+                    result.fetchall()
+        conn.commit()
+
+        try:
+            cursor.execute(f"SELECT COUNT(*) FROM `{TABLE}`")
+            after_count = cursor.fetchone()[0]
+        except Exception:
+            after_count = None
+
+        if before_count is not None and after_count is not None:
+            detail = f"Restored `{TABLE}` from '{filename}' ({before_count} → {after_count} rows)"
+        elif after_count is not None:
+            detail = f"Restored `{TABLE}` from '{filename}' ({after_count} rows)"
+        else:
+            detail = f"Restored `{TABLE}` from '{filename}'"
+        log_event("System / Auth", "Restored Database Backup", detail, conn=conn)
+        flash(detail + ".", "success")
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        flash(f"Restore failed: {e}", "warning")
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conn.close()
+
+    return redirect(url_for("index"))
 
 
 @app.route("/events", methods=["GET"])

@@ -11,10 +11,12 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 
 ## Features
 
+- **Grouped dropdown nav** — admin menus: XUI / Subscribers / Email / Service / System; staff: Subscribers / Service
 - **Subscriber CRUD** — add, edit, search, filter (all / active / expiring / expired)
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
 - **XUI Sync** — PHPSESSID session, credits, lines expiring in 7 days, Find Next Slot
+- **Expired XUI** — scan lines expired ~3+ months, map local subscribers, Gmail deletion-warning drafts, mark-notified tracking (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
 - **Announcement Email** — draft/send to active or all subscribers (admin)
@@ -23,6 +25,7 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 - **Telegram drawer** — live Hive support message monitor (Telethon)
 - **Activity Log** — audited dashboard actions (1-year retention)
 - **DB Backup** — download a `.sql` dump of the subscribers table
+- **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin)
 - **System status** — live XUI panel + webplayer health strip (admin)
 
 ## Roles
@@ -37,9 +40,10 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 | Test Service | ✓ | ✓ |
 | Telegram messages (read) | ✓ | ✓ |
 | XUI Sync / credits / extend / bulk extend | | ✓ |
+| Expired XUI scan / warn | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
-| Activity Log / Backup DB / system status | | ✓ |
+| Activity Log / Backup DB / Restore DB / system status | | ✓ |
 | Onboarding defaults / Telegram Setup | | ✓ |
 
 Staff credentials: `STAFF_USER` + `STAFF_PASSWORD_HASH` (or `STAFF_PASSWORD`).  
@@ -90,6 +94,8 @@ Copy or edit `.env` (never commit it). Common keys:
 | `WEBPLAYER_URL` | e.g. `https://iptvottawa.ca/webplayer` |
 | `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
 | `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
+| `STALE_XUI_MONTHS` | Months past XUI expiry before Expired XUI lists a line (default `3`) |
+| `STALE_DELETE_NOTICE_DAYS` | Days after warn email until suggested delete date (default `14`) |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor defaults |
 
 ## Local Podman deploy
@@ -122,9 +128,21 @@ podman run -d \
 
 1. Log into the XUI panel in Chrome.
 2. Copy the `PHPSESSID` cookie.
-3. **XUI Sync** → paste session → Save & Verify.
+3. **XUI → XUI Sync / Session** → paste session → Save & Verify.
 4. With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
    after live expiration checks (including the rolling 14-day renewal window).
+
+## Expired XUI
+
+1. Open **XUI → Expired XUI** (admin; requires an active XUI session).
+2. Review lines expired longer than `STALE_XUI_MONTHS` (default 3) and any linked local subscribers.
+3. Use the Gmail warn flow for attached emails, then mark notified so the suggested delete date
+   (`STALE_DELETE_NOTICE_DAYS`, default 14) is tracked in settings.
+
+## Backup / Restore
+
+- **System → Backup DB** downloads a `.sql` dump of the subscribers table.
+- **System → Restore DB** uploads a previous dump and replaces the table (admin only; destructive).
 
 ## OpenShift
 
@@ -141,5 +159,5 @@ cd ../subscriber-manager-ocp
 - Login sessions last up to 7 days when “remember me” is checked.
 - Activity log retains roughly one year of events.
 - Telegram needs a one-time Telethon session under `tg_session/` (not for commit of secrets; treat session files carefully).
-- UI is a single-page dashboard (`templates/index.html`) with role-gated controls
-  enforced both in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
+- UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
+  role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
