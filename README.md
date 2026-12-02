@@ -16,7 +16,7 @@ lives in the sibling repo `../subscriber-manager-ocp` (sync with its
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
 - **XUI Sync** — PHPSESSID session, credits, lines expiring in 7 days, Find Next Slot
-- **Expired XUI** — scan lines expired ~3+ months, map local subscribers, Gmail deletion-warning drafts, mark-notified tracking (admin)
+- **Expired XUI** — scan lines expired ~3+ months, select any account, Gmail deletion warnings (saved emails or one-time address), mark-notified tracking (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
 - **Announcement Email** — draft/send to active or all subscribers (admin)
@@ -136,8 +136,12 @@ podman run -d \
 
 1. Open **XUI → Expired XUI** (admin; requires an active XUI session).
 2. Review lines expired longer than `STALE_XUI_MONTHS` (default 3) and any linked local subscribers.
-3. Use the Gmail warn flow for attached emails, then mark notified so the suggested delete date
-   (`STALE_DELETE_NOTICE_DAYS`, default 14) is tracked in settings.
+   Every row is selectable (including accounts with no local email).
+3. **Email users** opens Gmail when a local subscriber has a valid email.
+4. **Enter email** (or bulk **Email Selected Users** for accounts missing an address) prompts for a
+   **one-time email** used only for that warning — it is not saved to the subscriber record.
+5. After compose opens, the account is marked notified and the suggested delete date
+   (`STALE_DELETE_NOTICE_DAYS`, default 14) is stored in settings.
 
 ## Backup / Restore
 
