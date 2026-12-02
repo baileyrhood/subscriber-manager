@@ -1674,10 +1674,35 @@ function confirmXuiExtend(months) {
     </div>
 </div>
 
+<!-- One-time email for Expired XUI warnings (not saved to DB) -->
+<div id="staleOnetimeEmailModal" class="hidden fixed inset-0 bg-black/60 items-center justify-center p-4 z-[60]">
+    <div class="bg-white rounded-xl max-w-lg w-full shadow-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+            <h3 id="staleOnetimeTitle" class="text-lg font-bold text-slate-900">One-time email</h3>
+            <p id="staleOnetimeHint" class="text-sm text-slate-500 mt-1">
+                Enter an address for this warning only. It is not saved to the subscriber record.
+            </p>
+        </div>
+        <form id="staleOnetimeEmailForm" class="px-5 py-4 space-y-3" autocomplete="off">
+            <div id="staleOnetimeFields" class="space-y-3 max-h-[50vh] overflow-y-auto"></div>
+            <p id="staleOnetimeError" class="hidden text-sm text-rose-600"></p>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="cancelStaleOnetimeEmail()"
+                        class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm">Cancel</button>
+                <button type="submit"
+                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold">
+                    Continue
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
 let staleAccountsCache = [];
 let staleNoticeDays = 14;
 let staleDeleteWarningDate = "";
+let staleOnetimeResolver = null;
 
 function openStaleXuiModal() {
     const modal = document.getElementById("staleXuiModal");
@@ -1687,6 +1712,7 @@ function openStaleXuiModal() {
 }
 
 function closeStaleXuiModal() {
+    cancelStaleOnetimeEmail();
     const modal = document.getElementById("staleXuiModal");
     modal.classList.add("hidden");
     modal.classList.remove("flex");
@@ -1757,7 +1783,8 @@ function renderStaleXuiTable() {
             ? locals.map(s => {
                 const name = escapeHtml(((s.firstname || "") + " " + (s.lastname || "")).trim() || "—");
                 const email = escapeHtml(s.email || "no email");
-                return `<div class="text-xs"><span class="font-medium text-slate-800">${name}</span> <span class="text-slate-500">&lt;${email}&gt;</span></div>`;
+                const emailClass = s.has_valid_email ? "text-slate-500" : "text-rose-500";
+                return `<div class="text-xs"><span class="font-medium text-slate-800">${name}</span> <span class="${emailClass}">&lt;${email}&gt;</span></div>`;
             }).join("")
             : `<span class="text-xs text-slate-400 italic">No local subscribers</span>`;
 
@@ -1771,7 +1798,7 @@ function renderStaleXuiTable() {
         tr.innerHTML = `
             <td class="p-3">
                 <input type="checkbox" class="stale-acct-cb rounded border-slate-300" data-idx="${idx}"
-                       ${canEmail ? "" : "disabled"} onchange="updateStaleSelection()">
+                       onchange="updateStaleSelection()">
             </td>
             <td class="p-3">
                 <div class="font-mono text-xs font-semibold text-slate-900">${escapeHtml(acct.username)}</div>
@@ -1784,10 +1811,11 @@ function renderStaleXuiTable() {
             <td class="p-3 space-y-0.5">${localHtml}</td>
             <td class="p-3">${noticeHtml}</td>
             <td class="p-3 text-right whitespace-nowrap">
-                <button type="button" ${canEmail ? "" : "disabled"}
+                <button type="button"
                         onclick="notifyStaleAccount(${idx})"
-                        class="px-2.5 py-1.5 text-xs font-semibold rounded-lg ${canEmail ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-slate-100 text-slate-400 cursor-not-allowed"}">
-                    Email users
+                        title="${canEmail ? "Open Gmail deletion warning" : "Enter a one-time email for this warning"}"
+                        class="px-2.5 py-1.5 text-xs font-semibold rounded-lg ${canEmail ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-white border border-amber-500 text-amber-800 hover:bg-amber-50"}">
+                    ${canEmail ? "Email users" : "Enter email"}
                 </button>
             </td>
         `;
@@ -1796,7 +1824,7 @@ function renderStaleXuiTable() {
 }
 
 function toggleAllStale(master) {
-    document.querySelectorAll(".stale-acct-cb:not(:disabled)").forEach(cb => { cb.checked = master.checked; });
+    document.querySelectorAll(".stale-acct-cb").forEach(cb => { cb.checked = master.checked; });
     updateStaleSelection();
 }
 
@@ -1857,16 +1885,153 @@ function markStaleNotified(usernames) {
     }).then(r => r.json());
 }
 
-function notifyStaleAccount(idx) {
-    const acct = staleAccountsCache[idx];
-    if (!acct) return;
-    const recipients = (acct.local_subscribers || []).filter(s => s.has_valid_email);
-    if (!recipients.length) {
-        alert("No valid email addresses for local users on " + acct.username);
+function isValidOnetimeEmail(email) {
+    const v = (email || "").trim();
+    if (!v || !v.includes("@")) return false;
+    const domain = v.split("@").pop() || "";
+    return domain.includes(".");
+}
+
+function cancelStaleOnetimeEmail() {
+    const modal = document.getElementById("staleOnetimeEmailModal");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+    document.getElementById("staleOnetimeError").classList.add("hidden");
+    if (staleOnetimeResolver) {
+        const resolve = staleOnetimeResolver;
+        staleOnetimeResolver = null;
+        resolve(null);
+    }
+}
+
+function promptStaleOnetimeEmails(accts) {
+    return new Promise((resolve) => {
+        if (!accts || !accts.length) {
+            resolve({});
+            return;
+        }
+        staleOnetimeResolver = resolve;
+        const title = document.getElementById("staleOnetimeTitle");
+        const hint = document.getElementById("staleOnetimeHint");
+        const fields = document.getElementById("staleOnetimeFields");
+        const err = document.getElementById("staleOnetimeError");
+        err.classList.add("hidden");
+        err.textContent = "";
+
+        if (accts.length === 1) {
+            title.textContent = "One-time email for " + accts[0].username;
+            hint.textContent = "No local email on file. Enter an address for this warning only — it is not saved.";
+        } else {
+            title.textContent = "One-time emails needed";
+            hint.textContent = "These accounts have no local email. Enter an address for each warning (not saved). Leave blank to skip that account.";
+        }
+
+        fields.innerHTML = accts.map((acct, i) => {
+            const localName = ((acct.local_subscribers || [])[0] || {});
+            const labelBits = [acct.username];
+            const person = ((localName.firstname || "") + " " + (localName.lastname || "")).trim();
+            if (person) labelBits.push(person);
+            return `
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1" for="staleOnetimeEmail_${i}">
+                        ${escapeHtml(labelBits.join(" · "))}
+                    </label>
+                    <input type="email" id="staleOnetimeEmail_${i}" data-username="${escapeHtml(acct.username)}"
+                           class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                           placeholder="name@example.com" ${accts.length === 1 ? "required" : ""}>
+                </div>
+            `;
+        }).join("");
+
+        const modal = document.getElementById("staleOnetimeEmailModal");
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        const firstInput = document.getElementById("staleOnetimeEmail_0");
+        if (firstInput) setTimeout(() => firstInput.focus(), 50);
+    });
+}
+
+
+document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    const m = document.getElementById("staleOnetimeEmailModal");
+    if (m && !m.classList.contains("hidden")) cancelStaleOnetimeEmail();
+});
+
+document.getElementById("staleOnetimeEmailForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const err = document.getElementById("staleOnetimeError");
+    const inputs = [...document.querySelectorAll("#staleOnetimeFields input[data-username]")];
+    const requireAll = inputs.length === 1;
+    const result = {};
+    for (const input of inputs) {
+        const email = (input.value || "").trim();
+        const username = input.dataset.username;
+        if (!email) {
+            if (requireAll) {
+                err.textContent = "Enter an email address to continue.";
+                err.classList.remove("hidden");
+                input.focus();
+                return;
+            }
+            continue;
+        }
+        if (!isValidOnetimeEmail(email)) {
+            err.textContent = "Invalid email for " + username + ".";
+            err.classList.remove("hidden");
+            input.focus();
+            return;
+        }
+        result[username] = email;
+    }
+    if (requireAll && !Object.keys(result).length) {
+        err.textContent = "Enter an email address to continue.";
+        err.classList.remove("hidden");
         return;
     }
+    const modal = document.getElementById("staleOnetimeEmailModal");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+    err.classList.add("hidden");
+    if (staleOnetimeResolver) {
+        const resolve = staleOnetimeResolver;
+        staleOnetimeResolver = null;
+        resolve(result);
+    }
+});
 
-    // Open one compose per recipient so each gets a personalized greeting
+function staleRecipientFromLocal(sub) {
+    return {
+        firstname: sub.firstname || "there",
+        lastname: sub.lastname || "",
+        email: (sub.email || "").trim(),
+        onetime: false,
+    };
+}
+
+function staleRecipientFromOnetime(acct, email) {
+    const local = (acct.local_subscribers || [])[0] || {};
+    return {
+        firstname: local.firstname || "there",
+        lastname: local.lastname || "",
+        email: email,
+        onetime: true,
+    };
+}
+
+async function notifyStaleAccount(idx) {
+    const acct = staleAccountsCache[idx];
+    if (!acct) return;
+    let recipients = (acct.local_subscribers || []).filter(s => s.has_valid_email).map(staleRecipientFromLocal);
+
+    if (!recipients.length) {
+        const entered = await promptStaleOnetimeEmails([acct]);
+        if (!entered) return;
+        const email = entered[acct.username];
+        if (!email) return;
+        recipients = [staleRecipientFromOnetime(acct, email)];
+    }
+
     recipients.forEach((sub, i) => {
         const mail = buildStaleWarningEmail(sub, acct);
         setTimeout(() => openStaleGmail(mail.subject, mail.body, mail.to, ""), i * 400);
@@ -1874,42 +2039,54 @@ function notifyStaleAccount(idx) {
 
     if (typeof logClientEvent === "function") {
         logClientEvent("Email", "Opened Stale Account Deletion Warning",
-            acct.username + " → " + recipients.length + " recipient(s)");
+            acct.username + " → " + recipients.length + " recipient(s)" +
+            (recipients.some(r => r.onetime) ? " (one-time email)" : ""));
     }
 
     markStaleNotified([acct.username]).then(() => loadStaleXuiData());
 }
 
-function notifySelectedStaleAccounts() {
+async function notifySelectedStaleAccounts() {
     const selected = [...document.querySelectorAll(".stale-acct-cb:checked")].map(cb => Number(cb.dataset.idx));
     const accts = selected.map(i => staleAccountsCache[i]).filter(Boolean);
     if (!accts.length) return;
 
     const allRecipients = [];
+    const noEmailAccts = [];
     accts.forEach(acct => {
-        (acct.local_subscribers || []).forEach(sub => {
-            if (sub.has_valid_email) {
-                allRecipients.push({ sub, acct });
+        const recipients = (acct.local_subscribers || []).filter(s => s.has_valid_email);
+        if (!recipients.length) noEmailAccts.push(acct);
+        recipients.forEach(sub => allRecipients.push({ sub: staleRecipientFromLocal(sub), acct }));
+    });
+
+    if (noEmailAccts.length) {
+        const entered = await promptStaleOnetimeEmails(noEmailAccts);
+        if (!entered) return;
+        noEmailAccts.forEach(acct => {
+            const email = entered[acct.username];
+            if (email) {
+                allRecipients.push({ sub: staleRecipientFromOnetime(acct, email), acct });
             }
         });
-    });
+    }
+
     if (!allRecipients.length) {
-        alert("Selected accounts have no valid local emails.");
+        if (!confirm(
+            "No email addresses available for the selection.\n\n" +
+            "Mark all " + accts.length + " as warned anyway (no Gmail compose)?"
+        )) {
+            return;
+        }
+        markStaleNotified(accts.map(a => a.username)).then(() => loadStaleXuiData());
         return;
     }
 
-    // Prefer BCC bulk when many recipients share the same template shape
     if (allRecipients.length === 1) {
         const { sub, acct } = allRecipients[0];
         const mail = buildStaleWarningEmail(sub, acct);
         openStaleGmail(mail.subject, mail.body, mail.to, "");
     } else {
-        const bcc = [...new Set(allRecipients.map(r => r.sub.email.trim()))].join(",");
-        const sample = allRecipients[0];
-        const mail = buildStaleWarningEmail(
-            { firstname: "there", email: "" },
-            { username: "your account", exp_date: sample.acct.exp_date, months_expired: sample.acct.months_expired }
-        );
+        const bcc = [...new Set(allRecipients.map(r => r.sub.email.trim()).filter(Boolean))].join(",");
         const subject = "Account deletion notice — inactive subscriptions";
         const body = [
             "Hi,",
@@ -1927,8 +2104,10 @@ function notifySelectedStaleAccounts() {
     }
 
     if (typeof logClientEvent === "function") {
+        const onetimeCount = allRecipients.filter(r => r.sub.onetime).length;
         logClientEvent("Email", "Opened Bulk Stale Account Warnings",
-            accts.length + " XUI account(s), " + allRecipients.length + " recipient(s)");
+            accts.length + " XUI account(s), " + allRecipients.length + " recipient(s)" +
+            (onetimeCount ? (", " + onetimeCount + " one-time") : ""));
     }
 
     markStaleNotified(accts.map(a => a.username)).then(() => loadStaleXuiData());
