@@ -61,7 +61,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Telegram drawer** — live Hive support message monitor (Telethon)
 - **Activity Log** — audited dashboard actions (1-year retention)
 - **DB Backup** — download a `.sql` dump of the subscribers table
-- **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin)
+- **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin; `fetch` POST)
 - **System status** — live XUI panel + webplayer health strip (admin)
 
 ## Roles
@@ -113,7 +113,7 @@ scripts/run-tests.sh    # pip install + pytest helper
 docs/images/            # README screenshots
 deploy.sh               # Podman pod + MySQL + web rebuild
 Dockerfile
-init.sql                # DB bootstrap
+init.sql                # Fresh-DB bootstrap (subscribers/app_settings/event_logs/…)
 requirements.txt
 requirements-dev.txt    # pytest + runtime deps
 .env                    # Secrets (gitignored)
@@ -215,16 +215,44 @@ after live expiration checks (including the rolling 14-day renewal window).
 
 - **System → Backup DB** downloads a `.sql` dump of the subscribers table.
 - **System → Restore DB** uploads a previous dump and replaces the table (admin only; destructive).
+  The browser submits restore via `fetch()` **POST** so OpenShift/CRC edge
+  `http→https` redirects cannot turn the upload into a GET (which previously
+  produced **405 Method Not Allowed**). Prefer the **https://** app URL when
+  using a TLS Route.
 
-## OpenShift
+## Fresh database schema
 
-Use `../subscriber-manager-ocp`:
+`init.sql` is tracked in git (other `*.sql` dumps stay gitignored). On first
+MySQL volume init, `deploy.sh` mounts it into `/docker-entrypoint-initdb.d/` and
+creates empty:
+
+- `subscribers`
+- `app_settings`
+- `event_logs`
+- `telegram_messages`
+
+Import a Backup DB dump (or copy from another environment) after deploy if you
+need existing subscriber rows / saved XUI session settings.
+
+## OpenShift / CRC
+
+Application manifests and the restricted SCC image live in the sibling repo
+`../subscriber-manager-ocp`.
 
 ```bash
 cd ../subscriber-manager-ocp
 ./sync-from-podman.sh ../subscriber-manager
-# then follow that repo's README (oc apply / secret / binary build)
+# then follow that repo's README
 ```
+
+`sync-from-podman.sh` copies `app.py`, `xui_client.py`, `requirements.txt`,
+`init.sql`, and `templates/`, ensures unauthenticated `/healthz` (and the login
+exemption), and refreshes the MariaDB ConfigMap `init.sql`.
+
+- **Full OpenShift** (BuildConfig / ImageStream / internal registry): use
+  `oc apply -k manifests/` + `oc start-build`.
+- **CRC MicroShift** (no BuildConfig APIs): build/load the image locally into the
+  CRC VM and apply manifests without `buildconfig.yaml` — see the OCP README.
 
 ## Regression tests
 
@@ -253,5 +281,9 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 - Telegram needs a one-time Telethon session under `tg_session/` (not for commit of secrets; treat session files carefully).
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
+- Unauthenticated `GET /healthz` returns DB probe JSON for container liveness/readiness
+  (used by the OpenShift Deployment probes).
 - Changing `.env` requires recreating `subscriber-web` with `--env-file .env` (see rebuild commands above).
+- Empty `XUI_USERNAME` / `XUI_PASSWORD` still allows one-shot Sign in from the XUI Sync
+  modal; automatic cookie refresh needs those env values (or a valid saved `PHPSESSID`).
 - Prefer `./scripts/run-tests.sh` (or `pytest`) after auth, XUI, Test Service, or nav changes.

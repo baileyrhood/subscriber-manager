@@ -150,7 +150,7 @@ def forbid_staff_response():
 
 @app.before_request
 def require_login():
-    if request.endpoint in ("login", "static"):
+    if request.endpoint in ("login", "static", "healthz"):
         return None
     if not admin_auth_configured():
         if request.endpoint != "login":
@@ -1483,8 +1483,14 @@ def backup_database():
         conn.close()
 
 
-@app.route("/restore-db", methods=["POST"])
+@app.route("/restore-db", methods=["GET", "POST"])
 def restore_database():
+    # GET usually means an HTTP→HTTPS route redirect turned a form POST into a GET
+    # (OpenShift insecureEdgeTerminationPolicy=Redirect). Send the user back to the UI.
+    if request.method == "GET":
+        flash("Restore must be submitted from the Restore DB dialog (POST). If you used http://, switch to https:// and try again.", "warning")
+        return redirect(url_for("index"))
+
     """
     Restore the subscribers table from an uploaded .sql backup produced by /backup-db.
     Destructive: replaces the current subscribers table. Admin only.
@@ -2004,6 +2010,24 @@ def telegram_messages():
         "warning": "",
         "checked_at": datetime.now().strftime("%I:%M:%S %p").lstrip("0"),
     })
+
+
+@app.route("/healthz", methods=["GET"])
+def healthz():
+    """Unauthenticated liveness/readiness probe for container platforms."""
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
+        cur.close()
+        return jsonify({"status": "ok", "db": "up"}), 200
+    except Exception as e:
+        return jsonify({"status": "degraded", "db": "down", "error": str(e)}), 503
+    finally:
+        if conn:
+            conn.close()
 
 
 if __name__ == "__main__":
