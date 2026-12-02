@@ -3,6 +3,7 @@
 __pycache__/
 *.py[cod]
 *.sql
+!init.sql
 *.sql.gz
 *.json
 .DS_Store
