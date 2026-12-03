@@ -121,7 +121,11 @@
                     <span>System</span>
                     <span class="nav-dd-caret text-base font-black leading-none shrink-0" aria-hidden="true">▼</span>
                 </button>
-                <div class="nav-dd-menu hidden absolute right-0 left-auto top-full mt-1 z-40 min-w-[12rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                <div class="nav-dd-menu hidden absolute right-0 left-auto top-full mt-1 z-40 min-w-[13rem] bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                    <button type="button" onclick="closeAllNavDropdowns(); openFinanceModal()"
+                            class="w-full text-left px-3.5 py-2 text-sm text-emerald-700 hover:bg-emerald-50 font-medium">
+                        Revenue &amp; Credits
+                    </button>
                     <button type="button" onclick="closeAllNavDropdowns(); openActivityLogModal()"
                             class="w-full text-left px-3.5 py-2 text-sm text-slate-800 hover:bg-slate-50">
                         Activity Log
@@ -218,6 +222,20 @@
             </div>
         </div>
         <div class="flex items-center gap-2.5 text-slate-400">
+            {% if finance_pill %}
+            <button type="button" id="financeSummaryPill" onclick="openFinanceModal()"
+                    title="Open Monthly Revenue vs Credit Spend summary"
+                    class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border {{ 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100' if finance_pill.net >= 0 else 'bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100' }} transition cursor-pointer">
+                <span class="font-semibold">{{ finance_pill.label }}:</span>
+                <span>Rev <strong>${{ "%.2f"|format(finance_pill.revenue) }}</strong></span>
+                <span class="opacity-50">·</span>
+                <span>Credits <strong>${{ "%.2f"|format(finance_pill.credit_cost) }}</strong> ({{ "%.0f"|format(finance_pill.credits_used) }} cr)</span>
+                <span class="opacity-50">·</span>
+                <span class="font-bold {{ 'text-emerald-700' if finance_pill.net >= 0 else 'text-rose-700' }}">
+                    Net {{ '+' if finance_pill.net >= 0 else '-' }}${{ "%.2f"|format(finance_pill.net|abs) }}
+                </span>
+            </button>
+            {% endif %}
             <span id="statusCheckedAt"></span>
             <button type="button" onclick="refreshSystemStatus()"
                     class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer">
@@ -905,10 +923,19 @@
                 {% endfor %}
             </div>
 
-            <div class="flex items-center justify-between pt-2 border-t border-slate-200">
-                <span class="text-xs text-slate-500">
-                    XUI Sync is <strong>{{ 'ON (will deduct credits in XUI)' if xui_enabled and xui_phpsessid else 'OFF (local DB only)' }}</strong>
-                </span>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+                <div class="flex flex-col gap-1">
+                    <span class="text-xs text-slate-500">
+                        XUI Sync is <strong>{{ 'ON (will deduct credits in XUI)' if xui_enabled and xui_phpsessid else 'OFF (local DB only)' }}</strong>
+                    </span>
+                    <input type="hidden" name="record_payment_present" value="1">
+                    <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                        <input type="checkbox" name="record_payment" value="1"
+                               {{ 'checked' if (not finance_config) or finance_config.auto_log_revenue else '' }}
+                               class="w-3.5 h-3.5 text-emerald-600 rounded border-slate-300">
+                        <span>Log revenue per selected subscriber (default plan rate)</span>
+                    </label>
+                </div>
                 <div class="flex gap-2">
                     <button type="button" onclick="closeBulkExtendModal()" class="px-4 py-2 bg-slate-200 rounded-lg hover:bg-slate-300 text-sm">Cancel</button>
                     <button type="submit" id="bulkSubmitBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-semibold">
@@ -3458,6 +3485,656 @@ function clearActivityLogs() {
         .then(() => loadActivityLogs());
 }
 </script>
+
+{% if is_admin %}
+<!-- Revenue vs Credit Spend Modal (Admin Only) -->
+<div id="financeModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+        <!-- Header -->
+        <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+            <div>
+                <h2 class="text-lg font-bold flex items-center gap-2">
+                    <span>Monthly Revenue vs. Credit Spend</span>
+                    <span id="finCurrencyBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-200 border border-emerald-400/30">
+                        {{ finance_config.currency if finance_config else 'CAD' }}
+                    </span>
+                </h2>
+                <p class="text-xs text-slate-300 mt-0.5">
+                    Tracks collected subscription payments against XUI reseller credit spend, plus estimated active monthly run-rate.
+                </p>
+            </div>
+            <button type="button" onclick="closeFinanceModal()" class="text-slate-300 hover:text-white text-2xl font-bold leading-none">&times;</button>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="px-6 py-3 bg-slate-50 border-b border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white border border-slate-200 rounded-lg p-3">
+                <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide" id="finKpiMonthLabel">This Month Revenue</div>
+                <div class="text-lg font-bold text-emerald-700 mt-0.5" id="finKpiRevenue">$0.00</div>
+                <div class="text-[11px] text-slate-400" id="finKpiRevCount">0 payment(s)</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-lg p-3">
+                <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">This Month Credit Spend</div>
+                <div class="text-lg font-bold text-rose-700 mt-0.5" id="finKpiSpend">$0.00</div>
+                <div class="text-[11px] text-slate-400" id="finKpiCreditsUsed">0 credit(s) used</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-lg p-3">
+                <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">This Month Net</div>
+                <div class="text-lg font-bold text-slate-900 mt-0.5" id="finKpiNet">$0.00</div>
+                <div class="text-[11px] text-slate-400" id="finKpiMargin">0.0% margin</div>
+            </div>
+            <div class="bg-white border border-indigo-200/80 rounded-lg p-3">
+                <div class="text-[11px] font-semibold text-indigo-600 uppercase tracking-wide">Est. Monthly Run-Rate</div>
+                <div class="text-lg font-bold text-indigo-800 mt-0.5" id="finKpiRunNet">$0.00</div>
+                <div class="text-[11px] text-slate-500" id="finKpiRunSub">0 active subs · 0 XUI lines</div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="px-6 pt-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+            <div class="flex items-center gap-1">
+                <button type="button" data-fintab="summary" onclick="switchFinanceTab('summary')"
+                        class="fin-tab-btn px-3.5 py-2 text-xs font-semibold border-b-2 border-emerald-600 text-emerald-700">
+                    Monthly Summary
+                </button>
+                <button type="button" data-fintab="transactions" onclick="switchFinanceTab('transactions')"
+                        class="fin-tab-btn px-3.5 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900">
+                    Transactions &amp; Add Entry
+                </button>
+                <button type="button" data-fintab="settings" onclick="switchFinanceTab('settings')"
+                        class="fin-tab-btn px-3.5 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900">
+                    Rates &amp; Settings
+                </button>
+            </div>
+            <div class="flex items-center gap-2 pb-2">
+                <span class="text-[11px] text-slate-500" id="finAllTimeSummary">All-time: —</span>
+                <button type="button" onclick="loadFinanceSummary()"
+                        class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md">
+                    Refresh
+                </button>
+            </div>
+        </div>
+
+        <!-- Body -->
+        <div class="flex-1 overflow-y-auto p-6 space-y-5">
+            <!-- Tab 1: Monthly Summary -->
+            <div id="finTabSummary" class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs text-slate-600">
+                        Click any month row to inspect its transactions.
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-600">
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Revenue</span>
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span> Credit Spend</span>
+                    </div>
+                </div>
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px]">
+                                <th class="py-2.5 px-3">Month</th>
+                                <th class="py-2.5 px-3 w-48">Rev vs. Spend</th>
+                                <th class="py-2.5 px-3 text-right">Revenue</th>
+                                <th class="py-2.5 px-3 text-right">Credits</th>
+                                <th class="py-2.5 px-3 text-right">Credit Cost</th>
+                                <th class="py-2.5 px-3 text-right">Net</th>
+                                <th class="py-2.5 px-3 text-right">Margin</th>
+                            </tr>
+                        </thead>
+                        <tbody id="finMonthlyTbody" class="divide-y divide-slate-200 bg-white">
+                            <tr><td colspan="7" class="py-8 text-center text-slate-400">Loading monthly summary...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 2: Transactions & Add Entry -->
+            <div id="finTabTransactions" class="hidden space-y-4">
+                <!-- Record Entry Form -->
+                <form id="finAddEntryForm" onsubmit="submitFinanceEntry(event)"
+                      class="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3" autocomplete="off">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Record Payment or Credit Spend</h3>
+                        <span id="finEntryStatus" class="text-xs font-medium text-emerald-700 hidden"></span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Type</label>
+                            <select id="finEntryType" onchange="onFinanceEntryTypeOrPlanChange()"
+                                    class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                                <option value="revenue">Subscriber Payment (Revenue)</option>
+                                <option value="credit_spend">XUI Credit Spend (Cost)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Date</label>
+                            <input type="date" id="finEntryDate"
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Subscriber (optional)</label>
+                            <select id="finEntrySubSelect" onchange="onFinanceSubSelected()"
+                                    class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                                <option value="">— Custom / Unlinked —</option>
+                                {% for s in all_subscribers %}
+                                <option value="{{ s.id }}"
+                                        data-name="{{ ((s.firstname or '') ~ ' ' ~ (s.lastname or ''))|trim }}"
+                                        data-userid="{{ s.userid or '' }}"
+                                        data-conns="{{ s.connections or 1 }}">
+                                    {{ s.lastname }}, {{ s.firstname }}{% if s.userid %} ({{ s.userid }}){% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Plan / Duration</label>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <select id="finEntryMonths" onchange="onFinanceEntryTypeOrPlanChange()"
+                                        class="w-full border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white text-slate-800">
+                                    <option value="1">1 Month</option>
+                                    <option value="3">3 Months</option>
+                                    <option value="12">1 Year</option>
+                                </select>
+                                <input type="number" id="finEntryConns" value="1" min="1" max="10"
+                                       onchange="onFinanceEntryTypeOrPlanChange()" title="Connections"
+                                       class="w-full border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white text-slate-800">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Customer / Label</label>
+                            <input type="text" id="finEntryName" placeholder="Name or description"
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">User ID</label>
+                            <input type="text" id="finEntryUserid" placeholder="ottiptv_..."
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div id="finEntryCreditsWrap" class="hidden">
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Credits Used</label>
+                            <input type="number" step="0.5" min="0" id="finEntryCredits" value="1"
+                                   oninput="onFinanceCreditsChanged()"
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1" id="finEntryAmountLabel">Amount ($)</label>
+                            <input type="number" step="0.01" min="0" id="finEntryAmount" value="15.00" required
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800 font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Method</label>
+                            <input type="text" id="finEntryMethod" value="PayPal" placeholder="PayPal / E-Transfer / Cash"
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Notes</label>
+                            <input type="text" id="finEntryNotes" placeholder="Optional note..."
+                                   class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white text-slate-800">
+                        </div>
+                        <div class="flex items-end">
+                            <button type="submit"
+                                    class="w-full px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition cursor-pointer">
+                                + Add Entry
+                            </button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Filter Bar -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <label class="text-xs font-semibold text-slate-600">Month:</label>
+                        <select id="finFilterMonth" onchange="loadFinanceSummary()"
+                                class="border border-slate-300 rounded-md px-2.5 py-1 text-xs bg-white text-slate-800">
+                            <option value="">All Months</option>
+                        </select>
+                        <label class="text-xs font-semibold text-slate-600 ml-2">Type:</label>
+                        <select id="finFilterType" onchange="loadFinanceSummary()"
+                                class="border border-slate-300 rounded-md px-2.5 py-1 text-xs bg-white text-slate-800">
+                            <option value="all">All</option>
+                            <option value="revenue">Revenue Only</option>
+                            <option value="credit_spend">Credit Spend Only</option>
+                        </select>
+                    </div>
+                    <span class="text-xs text-slate-500" id="finEntriesCount">0 entries</span>
+                </div>
+
+                <!-- Ledger Table -->
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px]">
+                                <th class="py-2 px-3">Date</th>
+                                <th class="py-2 px-3">Type</th>
+                                <th class="py-2 px-3">Customer / UserID</th>
+                                <th class="py-2 px-3">Plan / Method</th>
+                                <th class="py-2 px-3 text-right">Credits</th>
+                                <th class="py-2 px-3 text-right">Amount</th>
+                                <th class="py-2 px-3 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="finEntriesTbody" class="divide-y divide-slate-200 bg-white">
+                            <tr><td colspan="7" class="py-6 text-center text-slate-400">No entries recorded yet.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 3: Rates & Settings -->
+            <div id="finTabSettings" class="hidden">
+                <form id="finSettingsForm" onsubmit="saveFinanceSettings(event)" class="space-y-4 max-w-2xl" autocomplete="off">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Currency</label>
+                            <select id="finSetCurrency"
+                                    class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-800">
+                                <option value="CAD">CAD ($)</option>
+                                <option value="USD">USD ($)</option>
+                                <option value="EUR">EUR</option>
+                                <option value="GBP">GBP</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Cost per XUI Credit ($)</label>
+                            <input type="number" step="0.01" min="0" id="finSetCreditCost"
+                                   class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-800">
+                        </div>
+                    </div>
+
+                    <div class="border border-slate-200 rounded-lg p-4 bg-slate-50 space-y-3">
+                        <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider">Default Subscription Rates ($)</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+1 Month (1 Connection)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP1m1"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+1 Month (2+ Connections)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP1mMulti"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+3 Months (1 Connection)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP3m1"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+3 Months (2+ Connections)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP3mMulti"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+1 Year (1 Connection)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP12m1"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">+1 Year (2+ Connections)</label>
+                                <input type="number" step="0.01" min="0" id="finSetP12mMulti"
+                                       class="w-full border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white">
+                            </div>
+                        </div>
+                    </div>
+
+                    <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input type="checkbox" id="finSetAutoLog" class="w-4 h-4 text-emerald-600 rounded border-slate-300">
+                        <span>Automatically log revenue using default rates when clicking <strong>+1M / +3M / +1Y</strong> or running <strong>Bulk Extend</strong></span>
+                    </label>
+
+                    <div class="flex items-center gap-3 pt-2">
+                        <button type="submit"
+                                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition cursor-pointer">
+                            Save Finance Settings
+                        </button>
+                        <span id="finSettingsStatus" class="text-xs font-medium text-emerald-700 hidden"></span>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+            <button type="button" onclick="closeFinanceModal()"
+                    class="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold rounded-lg">
+                Close
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+let cachedFinanceData = null;
+
+function escFinHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+function fmtMoney(val) {
+    const n = Number(val || 0);
+    return "$" + Math.abs(n).toFixed(2);
+}
+
+function fmtSignedMoney(val) {
+    const n = Number(val || 0);
+    return (n >= 0 ? "+" : "-") + "$" + Math.abs(n).toFixed(2);
+}
+
+function openFinanceModal() {
+    const modal = document.getElementById("financeModal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    const dateInput = document.getElementById("finEntryDate");
+    if (dateInput && !dateInput.value) {
+        dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+    loadFinanceSummary();
+}
+
+function closeFinanceModal() {
+    const modal = document.getElementById("financeModal");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+}
+
+function switchFinanceTab(tab) {
+    const tabs = {
+        summary: document.getElementById("finTabSummary"),
+        transactions: document.getElementById("finTabTransactions"),
+        settings: document.getElementById("finTabSettings"),
+    };
+    Object.entries(tabs).forEach(([k, el]) => {
+        if (!el) return;
+        el.classList.toggle("hidden", k !== tab);
+    });
+    document.querySelectorAll(".fin-tab-btn").forEach(btn => {
+        const active = btn.dataset.fintab === tab;
+        btn.className = active
+            ? "fin-tab-btn px-3.5 py-2 text-xs font-semibold border-b-2 border-emerald-600 text-emerald-700"
+            : "fin-tab-btn px-3.5 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900";
+    });
+}
+
+function loadFinanceSummary() {
+    const monthEl = document.getElementById("finFilterMonth");
+    const typeEl = document.getElementById("finFilterType");
+    const mVal = monthEl ? monthEl.value : "";
+    const tVal = typeEl ? typeEl.value : "all";
+    const qs = new URLSearchParams();
+    if (mVal) qs.set("month", mVal);
+    if (tVal) qs.set("type", tVal);
+
+    fetch("/finance/summary?" + qs.toString())
+        .then(r => r.json())
+        .then(data => {
+            cachedFinanceData = data;
+            renderFinanceModal(data);
+        })
+        .catch(() => {
+            const tbody = document.getElementById("finMonthlyTbody");
+            if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-rose-500">Failed to load finance summary.</td></tr>';
+        });
+}
+
+function renderFinanceModal(data) {
+    const cfg = data.config || {};
+    const cur = data.current_month || {};
+    const allTime = data.all_time || {};
+    const run = data.estimated_run_rate || {};
+
+    const curBadge = document.getElementById("finCurrencyBadge");
+    if (curBadge) curBadge.textContent = cfg.currency || "CAD";
+
+    document.getElementById("finKpiMonthLabel").textContent = (cur.label || "This Month") + " Revenue";
+    document.getElementById("finKpiRevenue").textContent = fmtMoney(cur.revenue);
+    document.getElementById("finKpiRevCount").textContent = `${cur.revenue_count || 0} payment(s)`;
+    document.getElementById("finKpiSpend").textContent = fmtMoney(cur.credit_cost);
+    document.getElementById("finKpiCreditsUsed").textContent = `${Number(cur.credits_used || 0).toFixed(0)} credit(s) used`;
+
+    const netEl = document.getElementById("finKpiNet");
+    netEl.textContent = fmtSignedMoney(cur.net);
+    netEl.className = `text-lg font-bold mt-0.5 ${(cur.net || 0) >= 0 ? "text-emerald-700" : "text-rose-700"}`;
+    document.getElementById("finKpiMargin").textContent = `${Number(cur.margin_pct || 0).toFixed(1)}% margin`;
+
+    const runNetEl = document.getElementById("finKpiRunNet");
+    runNetEl.textContent = fmtSignedMoney(run.monthly_net);
+    runNetEl.title = `Est. Revenue ${fmtMoney(run.monthly_revenue)} - Est. Credits ${fmtMoney(run.monthly_credit_cost)}`;
+    document.getElementById("finKpiRunSub").textContent = `${run.active_subscribers || 0} active subs · ${run.active_xui_lines || 0} XUI lines`;
+
+    document.getElementById("finAllTimeSummary").textContent =
+        `All-time: Rev ${fmtMoney(allTime.revenue)} · Spend ${fmtMoney(allTime.credit_cost)} · Net ${fmtSignedMoney(allTime.net)}`;
+
+    // Update dashboard pill live
+    const pill = document.getElementById("financeSummaryPill");
+    if (pill) {
+        const positive = (cur.net || 0) >= 0;
+        pill.className = `inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border ${positive ? "bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100" : "bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100"} transition cursor-pointer`;
+        pill.innerHTML = `<span class="font-semibold">${escFinHtml(cur.label || "")}:</span>`
+            + `<span>Rev <strong>${fmtMoney(cur.revenue)}</strong></span>`
+            + `<span class="opacity-50">·</span>`
+            + `<span>Credits <strong>${fmtMoney(cur.credit_cost)}</strong> (${Number(cur.credits_used || 0).toFixed(0)} cr)</span>`
+            + `<span class="opacity-50">·</span>`
+            + `<span class="font-bold ${positive ? "text-emerald-700" : "text-rose-700"}">Net ${fmtSignedMoney(cur.net)}</span>`;
+    }
+
+    // Monthly table
+    const monthly = data.monthly || [];
+    const maxBar = Math.max(1, ...monthly.map(m => Math.max(m.revenue || 0, m.credit_cost || 0)));
+    const mTbody = document.getElementById("finMonthlyTbody");
+    if (!monthly.length) {
+        mTbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-400">No monthly data yet.</td></tr>';
+    } else {
+        mTbody.innerHTML = monthly.map(m => {
+            const revPct = Math.min(100, Math.round(((m.revenue || 0) / maxBar) * 100));
+            const costPct = Math.min(100, Math.round(((m.credit_cost || 0) / maxBar) * 100));
+            const netCls = (m.net || 0) >= 0 ? "text-emerald-700 font-bold" : "text-rose-700 font-bold";
+            return `<tr onclick="inspectFinanceMonth('${escFinHtml(m.month)}')" class="hover:bg-slate-50 cursor-pointer">
+                <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">${escFinHtml(m.label)}</td>
+                <td class="py-2.5 px-3">
+                    <div class="space-y-1">
+                        <div class="h-2 bg-slate-100 rounded overflow-hidden"><div class="h-full bg-emerald-500 rounded" style="width:${revPct}%"></div></div>
+                        <div class="h-2 bg-slate-100 rounded overflow-hidden"><div class="h-full bg-rose-500 rounded" style="width:${costPct}%"></div></div>
+                    </div>
+                </td>
+                <td class="py-2.5 px-3 text-right font-semibold text-emerald-700 whitespace-nowrap">${fmtMoney(m.revenue)}</td>
+                <td class="py-2.5 px-3 text-right text-slate-600 whitespace-nowrap">${Number(m.credits_used || 0).toFixed(0)} cr</td>
+                <td class="py-2.5 px-3 text-right font-semibold text-rose-700 whitespace-nowrap">${fmtMoney(m.credit_cost)}</td>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap ${netCls}">${fmtSignedMoney(m.net)}</td>
+                <td class="py-2.5 px-3 text-right text-slate-600 whitespace-nowrap">${Number(m.margin_pct || 0).toFixed(1)}%</td>
+            </tr>`;
+        }).join("");
+    }
+
+    // Month filter select options
+    const monthSelect = document.getElementById("finFilterMonth");
+    if (monthSelect) {
+        const prev = monthSelect.value;
+        monthSelect.innerHTML = '<option value="">All Months</option>' + monthly.map(m =>
+            `<option value="${escFinHtml(m.month)}">${escFinHtml(m.label)}</option>`
+        ).join("");
+        monthSelect.value = prev;
+    }
+
+    // Entries table
+    const entries = data.recent_entries || [];
+    document.getElementById("finEntriesCount").textContent = `${entries.length} entry(s)`;
+    const eTbody = document.getElementById("finEntriesTbody");
+    if (!entries.length) {
+        eTbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400">No ledger entries matching filter.</td></tr>';
+    } else {
+        eTbody.innerHTML = entries.map(e => {
+            const isRev = e.entry_type === "revenue";
+            const badge = isRev
+                ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">Revenue</span>'
+                : '<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">Credit Spend</span>';
+            const who = [e.customer_name, e.userid ? `(${e.userid})` : ""].filter(Boolean).join(" ") || "—";
+            const planLabel = `${e.months || 1}M` + ((e.connections || 1) > 1 ? ` · ${e.connections}c` : "");
+            return `<tr class="hover:bg-slate-50">
+                <td class="py-2 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">${escFinHtml(e.entry_date)}</td>
+                <td class="py-2 px-3 whitespace-nowrap">${badge}</td>
+                <td class="py-2 px-3 text-slate-800">
+                    <div class="font-medium">${escFinHtml(who)}</div>
+                    ${e.notes ? `<div class="text-[11px] text-slate-400">${escFinHtml(e.notes)}</div>` : ""}
+                </td>
+                <td class="py-2 px-3 text-slate-600 whitespace-nowrap">${escFinHtml(planLabel)} · ${escFinHtml(e.method || e.source || "")}</td>
+                <td class="py-2 px-3 text-right text-slate-600 whitespace-nowrap">${e.credits_used > 0 ? Number(e.credits_used).toFixed(0) + " cr" : "—"}</td>
+                <td class="py-2 px-3 text-right font-semibold whitespace-nowrap ${isRev ? "text-emerald-700" : "text-rose-700"}">${isRev ? "+" : "-"}${fmtMoney(e.amount)}</td>
+                <td class="py-2 px-3 text-right whitespace-nowrap">
+                    <button type="button" onclick="deleteFinanceEntry(${Number(e.id)})"
+                            class="px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 border border-rose-200 rounded">
+                        Delete
+                    </button>
+                </td>
+            </tr>`;
+        }).join("");
+    }
+
+    // Settings form population
+    document.getElementById("finSetCurrency").value = cfg.currency || "CAD";
+    document.getElementById("finSetCreditCost").value = Number(cfg.credit_cost ?? 2).toFixed(2);
+    document.getElementById("finSetP1m1").value = Number(cfg.price_1m_1 ?? 15).toFixed(2);
+    document.getElementById("finSetP1mMulti").value = Number(cfg.price_1m_multi ?? 20).toFixed(2);
+    document.getElementById("finSetP3m1").value = Number(cfg.price_3m_1 ?? 40).toFixed(2);
+    document.getElementById("finSetP3mMulti").value = Number(cfg.price_3m_multi ?? 55).toFixed(2);
+    document.getElementById("finSetP12m1").value = Number(cfg.price_12m_1 ?? 120).toFixed(2);
+    document.getElementById("finSetP12mMulti").value = Number(cfg.price_12m_multi ?? 160).toFixed(2);
+    document.getElementById("finSetAutoLog").checked = cfg.auto_log_revenue !== false;
+    onFinanceEntryTypeOrPlanChange();
+}
+
+function inspectFinanceMonth(monthStr) {
+    const monthSelect = document.getElementById("finFilterMonth");
+    if (monthSelect) monthSelect.value = monthStr;
+    switchFinanceTab("transactions");
+    loadFinanceSummary();
+}
+
+function computeDefaultPlanPrice(cfg, months, conns) {
+    const multi = Number(conns || 1) >= 2;
+    const m = Number(months || 1);
+    if (m === 1) return Number(multi ? (cfg.price_1m_multi ?? 20) : (cfg.price_1m_1 ?? 15));
+    if (m === 3) return Number(multi ? (cfg.price_3m_multi ?? 55) : (cfg.price_3m_1 ?? 40));
+    if (m === 12) return Number(multi ? (cfg.price_12m_multi ?? 160) : (cfg.price_12m_1 ?? 120));
+    return Number(multi ? (cfg.price_1m_multi ?? 20) : (cfg.price_1m_1 ?? 15)) * m;
+}
+
+function onFinanceSubSelected() {
+    const sel = document.getElementById("finEntrySubSelect");
+    const opt = sel ? sel.options[sel.selectedIndex] : null;
+    if (opt && opt.value) {
+        document.getElementById("finEntryName").value = opt.dataset.name || "";
+        document.getElementById("finEntryUserid").value = opt.dataset.userid || "";
+        document.getElementById("finEntryConns").value = opt.dataset.conns || "1";
+    }
+    onFinanceEntryTypeOrPlanChange();
+}
+
+function onFinanceEntryTypeOrPlanChange() {
+    const cfg = (cachedFinanceData && cachedFinanceData.config) || {};
+    const type = document.getElementById("finEntryType").value;
+    const months = Number(document.getElementById("finEntryMonths").value || 1);
+    const conns = Number(document.getElementById("finEntryConns").value || 1);
+    const creditsWrap = document.getElementById("finEntryCreditsWrap");
+    const amountLabel = document.getElementById("finEntryAmountLabel");
+    const methodInput = document.getElementById("finEntryMethod");
+
+    if (type === "credit_spend") {
+        creditsWrap.classList.remove("hidden");
+        amountLabel.textContent = "Credit Cost ($)";
+        document.getElementById("finEntryCredits").value = String(months);
+        const unit = Number(cfg.credit_cost ?? 2);
+        document.getElementById("finEntryAmount").value = (months * unit).toFixed(2);
+        if (methodInput.value === "PayPal") methodInput.value = "XUI Sync";
+    } else {
+        creditsWrap.classList.add("hidden");
+        amountLabel.textContent = "Amount ($)";
+        document.getElementById("finEntryAmount").value = computeDefaultPlanPrice(cfg, months, conns).toFixed(2);
+        if (methodInput.value === "XUI Sync") methodInput.value = "PayPal";
+    }
+}
+
+function onFinanceCreditsChanged() {
+    const cfg = (cachedFinanceData && cachedFinanceData.config) || {};
+    const cr = Number(document.getElementById("finEntryCredits").value || 0);
+    const unit = Number(cfg.credit_cost ?? 2);
+    document.getElementById("finEntryAmount").value = (cr * unit).toFixed(2);
+}
+
+function submitFinanceEntry(e) {
+    e.preventDefault();
+    const statusEl = document.getElementById("finEntryStatus");
+    const payload = {
+        entry_type: document.getElementById("finEntryType").value,
+        entry_date: document.getElementById("finEntryDate").value,
+        subscriber_id: document.getElementById("finEntrySubSelect").value || null,
+        months: Number(document.getElementById("finEntryMonths").value || 1),
+        connections: Number(document.getElementById("finEntryConns").value || 1),
+        customer_name: document.getElementById("finEntryName").value.trim(),
+        userid: document.getElementById("finEntryUserid").value.trim(),
+        credits_used: Number(document.getElementById("finEntryCredits").value || 0),
+        amount: Number(document.getElementById("finEntryAmount").value || 0),
+        method: document.getElementById("finEntryMethod").value.trim(),
+        notes: document.getElementById("finEntryNotes").value.trim(),
+    };
+    fetch("/finance/entry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    })
+        .then(r => r.json().then(d => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => {
+            if (!ok) {
+                statusEl.textContent = d.error || "Failed to save entry.";
+                statusEl.className = "text-xs font-medium text-rose-600";
+                statusEl.classList.remove("hidden");
+                return;
+            }
+            document.getElementById("finEntryNotes").value = "";
+            statusEl.textContent = "Entry recorded.";
+            statusEl.className = "text-xs font-medium text-emerald-700";
+            statusEl.classList.remove("hidden");
+            loadFinanceSummary();
+        });
+}
+
+function deleteFinanceEntry(id) {
+    if (!confirm("Delete this ledger entry?")) return;
+    fetch(`/finance/entry/${id}/delete`, { method: "POST" })
+        .then(r => r.json())
+        .then(() => loadFinanceSummary());
+}
+
+function saveFinanceSettings(e) {
+    e.preventDefault();
+    const statusEl = document.getElementById("finSettingsStatus");
+    const payload = {
+        currency: document.getElementById("finSetCurrency").value,
+        credit_cost: document.getElementById("finSetCreditCost").value,
+        price_1m_1: document.getElementById("finSetP1m1").value,
+        price_1m_multi: document.getElementById("finSetP1mMulti").value,
+        price_3m_1: document.getElementById("finSetP3m1").value,
+        price_3m_multi: document.getElementById("finSetP3mMulti").value,
+        price_12m_1: document.getElementById("finSetP12m1").value,
+        price_12m_multi: document.getElementById("finSetP12mMulti").value,
+        auto_log_revenue: document.getElementById("finSetAutoLog").checked,
+    };
+    fetch("/finance/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    })
+        .then(r => r.json().then(d => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => {
+            statusEl.textContent = ok ? "Saved!" : (d.error || "Save failed");
+            statusEl.className = ok ? "text-xs font-medium text-emerald-700" : "text-xs font-medium text-rose-600";
+            statusEl.classList.remove("hidden");
+            if (ok) loadFinanceSummary();
+        });
+}
+</script>
+{% endif %}
 
 </body>
 </html>

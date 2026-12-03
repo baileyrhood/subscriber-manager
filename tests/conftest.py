@@ -46,11 +46,13 @@ class FakeCursor:
         self.store = store
         self.dictionary = dictionary
         self._result: list[Any] = []
+        self.rowcount: int = 0
 
     def execute(self, query, params=None):
         params = params or ()
         sql = " ".join(str(query).split())
         low = sql.lower()
+        self.rowcount = 0
 
         if low.startswith("create table"):
             self._result = []
@@ -72,6 +74,50 @@ class FakeCursor:
             self._result = []
             return
 
+        if "insert into finance_ledger" in low:
+            next_id = (max((r["id"] for r in self.store.finance_ledger), default=0) + 1)
+            self.store.finance_ledger.append(
+                {
+                    "id": next_id,
+                    "entry_date": params[0],
+                    "entry_type": params[1],
+                    "subscriber_id": params[2],
+                    "userid": params[3],
+                    "customer_name": params[4],
+                    "months": params[5],
+                    "connections": params[6],
+                    "credits_used": params[7],
+                    "amount": params[8],
+                    "method": params[9],
+                    "source": params[10],
+                    "notes": params[11],
+                    "actor": params[12],
+                }
+            )
+            self.rowcount = 1
+            self._result = []
+            return
+
+        if "from finance_ledger" in low:
+            rows = list(self.store.finance_ledger)
+            if "where id=%s" in low and params:
+                target_id = int(params[0])
+                rows = [r for r in rows if r["id"] == target_id]
+            else:
+                rows.sort(key=lambda r: (str(r.get("entry_date") or ""), r["id"]), reverse=True)
+            self._result = [dict(r) for r in rows] if self.dictionary else [
+                tuple(r.values()) for r in rows
+            ]
+            return
+
+        if "delete from finance_ledger" in low and "where id=%s" in low and params:
+            target_id = int(params[0])
+            before = len(self.store.finance_ledger)
+            self.store.finance_ledger = [r for r in self.store.finance_ledger if r["id"] != target_id]
+            self.rowcount = before - len(self.store.finance_ledger)
+            self._result = []
+            return
+
         if "from app_settings" in low and "select setting_value" in low:
             key = params[0] if params else ""
             val = self.store.settings.get(key)
@@ -88,8 +134,33 @@ class FakeCursor:
             self._result = []
             return
 
+        if low.startswith("update subscribers set expirydate=%s where lower(trim(userid))=lower(%s)") and len(params) >= 2:
+            new_exp, uid = params[0], str(params[1]).strip().lower()
+            count = 0
+            for r in self.store.subscribers:
+                if (r.get("userid") or "").strip().lower() == uid:
+                    r["expirydate"] = new_exp
+                    count += 1
+            self.rowcount = count
+            self._result = []
+            return
+
+        if low.startswith("update subscribers set expirydate=%s where id=%s") and len(params) >= 2:
+            new_exp, sub_id = params[0], int(params[1])
+            count = 0
+            for r in self.store.subscribers:
+                if r["id"] == sub_id:
+                    r["expirydate"] = new_exp
+                    count += 1
+            self.rowcount = count
+            self._result = []
+            return
+
         if re.search(r"from\s+subscribers\b", low):
             rows = list(self.store.subscribers)
+            if "where id=%s" in low and params:
+                target_id = int(params[0])
+                rows = [r for r in rows if r["id"] == target_id]
             if "userid is not null" in low:
                 rows = [r for r in rows if (r.get("userid") or "").strip()]
             if "like %s" in low and params:
@@ -148,6 +219,7 @@ class FakeStore:
             "stale_xui_notices": "{}",
         }
         self.events: list[dict] = []
+        self.finance_ledger: list[dict] = []
         self.subscribers: list[dict] = [
             {
                 "id": 1,
