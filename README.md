@@ -59,6 +59,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Welcome / onboarding email** — credentials + setup + optional PayPal links
 - **Test Service** — 16:9 popup that signs into the webplayer and opens Live Sports
 - **Telegram drawer** — live Hive support message monitor (Telethon; **disabled by default**, set `TELEGRAM_ENABLED=true` to turn on)
+- **Revenue & Credits** — monthly revenue vs. XUI credit spend summary, active monthly run-rate estimate, hybrid auto-logging on extensions, manual ledger entries, and configurable plan/credit rates (admin)
 - **Activity Log** — audited dashboard actions (1-year retention)
 - **DB Backup** — download a `.sql` dump of the subscribers table
 - **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin; `fetch` POST)
@@ -80,6 +81,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
 | Activity Log / Backup DB / Restore DB / system status | | ✓ |
+| Revenue & Credits summary / ledger / rates | | ✓ |
 | Onboarding defaults / Telegram Setup (if enabled) | | ✓ |
 
 Staff credentials: `STAFF_USER` + `STAFF_PASSWORD_HASH` (or `STAFF_PASSWORD`).  
@@ -221,6 +223,18 @@ after live expiration checks (including the rolling 14-day renewal window).
   produced **405 Method Not Allowed**). Prefer the **https://** app URL when
   using a TLS Route.
 
+## Revenue & Credits
+
+Admin-only financial tracking accessible from **System → Revenue & Credits** or the live summary pill in the status strip:
+
+- **Monthly Summary** — side-by-side Revenue vs. Credit Spend bars, credits used, net profit, margin %, all-time totals, and an **Est. Monthly Run-Rate** calculated from active non-trial subscribers and unique active XUI lines. Click any month row to filter its transactions.
+- **Transactions & Add Entry** — inspect auto-logged and manual entries, record one-off payments or credit purchases/spends (with subscriber auto-fill and plan rate calculation), or delete entries.
+- **Rates & Settings** — configure currency (`CAD`/`USD`/`EUR`/`GBP`), cost per XUI credit, default `+1M` / `+3M` / `+1Y` prices for single vs. multi-connection accounts, and the **auto-log revenue** toggle.
+- **Hybrid auto-logging**:
+  - Quick extend (`+1M` / `+3M` / `+1Y`) logs revenue using default rates when auto-log is enabled.
+  - **Bulk Extend** logs one `credit_spend` entry per extended XUI line (when XUI sync is on) and one `revenue` entry per selected paying subscriber (including shared accounts; uncheck **Log revenue** in the modal for free/comp extensions).
+  - **Expiring (7d)** XUI extensions log `credit_spend` per extended line.
+
 ## Fresh database schema
 
 `init.sql` is tracked in git (other `*.sql` dumps stay gitignored). On first
@@ -231,6 +245,7 @@ creates empty:
 - `app_settings`
 - `event_logs`
 - `telegram_messages`
+- `finance_ledger` (also auto-created on first use if upgrading an existing DB)
 
 Import a Backup DB dump (or copy from another environment) after deploy if you
 need existing subscriber rows / saved XUI session settings.
@@ -271,6 +286,7 @@ Coverage in `tests/`:
 - Test Service bridge (top-level login, no iframe auth)
 - Expired XUI scan + mark-notified (fake `XUIClient`)
 - XUI automated login / PHPSESSID refresh (HTTP mocked)
+- Revenue & Credits ledger, monthly summary, rates, and extension auto-logging
 - Date/email helpers
 
 UI popups that need a real browser (Gmail compose, live webplayer cookie login) stay manual.
