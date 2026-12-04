@@ -149,3 +149,53 @@ def test_admin_xui_modal_has_login_fields(admin_client):
     assert 'value="login"' in html
     assert "Sign in &amp; Save Session" in html
     assert 'name="remember_xui_credentials"' in html
+
+
+@patch("xui_client.requests.Session")
+def test_disable_line_calls_xui_api(mock_session_cls):
+    session = MagicMock()
+    mock_session_cls.return_value = session
+    session.cookies = _cookie_jar("sess")
+
+    verify = MagicMock(url="https://panel.example/dashboard", text="<html>ok</html>", status_code=200)
+    action = MagicMock(url="https://panel.example/api", text='{"result":true}', status_code=200)
+    # find_line_id path: lines JSON search
+    lines = MagicMock(
+        url="https://panel.example/api",
+        text='{"data":[{"id":"43824","username":"goneuser"}]}',
+        status_code=200,
+    )
+
+    client = XUIClient("sess")
+    # bypass verify_session network; stub find_line_id
+    client.verify_session = lambda: True
+    client.find_line_id = lambda username: "43824"
+    client.session = session
+    session.get.return_value = action
+
+    result = client.disable_line(username="goneuser")
+    assert result["ok"] is True
+    assert result["action"] == "disable"
+    assert result["line_id"] == "43824"
+    called = session.get.call_args
+    assert called.kwargs["params"]["action"] == "line"
+    assert called.kwargs["params"]["sub"] == "disable"
+    assert called.kwargs["params"]["user_id"] == "43824"
+
+
+@patch("xui_client.requests.Session")
+def test_delete_line_calls_xui_api(mock_session_cls):
+    session = MagicMock()
+    mock_session_cls.return_value = session
+    client = XUIClient("sess")
+    client.verify_session = lambda: True
+    client.session = session
+    session.get.return_value = MagicMock(
+        url="https://panel.example/api", text="", status_code=200
+    )
+    result = client.delete_line(line_id="43824")
+    assert result["ok"] is True
+    assert result["action"] == "delete"
+    params = session.get.call_args.kwargs["params"]
+    assert params == {"action": "line", "sub": "delete", "user_id": "43824"}
+

@@ -52,7 +52,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
 - **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available)
-- **Expired XUI** — scan lines expired ~3+ months, select any account, Gmail deletion warnings (saved emails or one-time address), mark-notified tracking (admin)
+- **Expired XUI** — scan lines expired ~3+ months, Gmail deletion warnings (saved or one-time email), then disable or permanently delete lines in XUI (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
 - **Announcement Email** — draft/send to active or all subscribers (admin)
@@ -77,7 +77,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Test Service | ✓ | ✓ |
 | Telegram messages (read; if `TELEGRAM_ENABLED`) | ✓ | ✓ |
 | XUI Sync (auto login / cookie) / credits / extend / bulk extend | | ✓ |
-| Expired XUI scan / warn | | ✓ |
+| Expired XUI scan / warn / disable / delete | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
 | Activity Log / Backup DB / Restore DB / system status | | ✓ |
@@ -105,7 +105,7 @@ podman exec subscriber-web python -c "from werkzeug.security import generate_pas
 
 ```
 app.py                  # Flask routes, auth, XUI/Telegram/Test Service
-xui_client.py           # XUI panel client (login, session, credits, extend, slots)
+xui_client.py           # XUI panel client (login, session, credits, extend, slots, disable/delete)
 templates/
   login.html
   index.html            # Thin shell — includes partials below
@@ -220,6 +220,10 @@ after live expiration checks (including the rolling 14-day renewal window).
    **one-time email** used only for that warning — it is not saved to the subscriber record.
 5. After compose opens, the account is marked notified and the suggested delete date
    (`STALE_DELETE_NOTICE_DAYS`, default 14) is stored in settings.
+6. **Disable** / **Delete** (per row or bulk) call the XUI reseller API
+   (`api?action=line&sub=disable|delete&user_id=…`). Disable keeps the line but
+   blocks login; delete permanently removes it. Confirmations are required.
+   Successful deletes clear that username from the local notice map.
 
 ## Backup / Restore
 
@@ -291,7 +295,7 @@ Coverage in `tests/`:
 - Auth / staff vs admin gates (backup, Expired XUI, system status)
 - Dropdown nav visibility by role
 - Test Service bridge (top-level login, no iframe auth)
-- Expired XUI scan + mark-notified (fake `XUIClient`)
+- Expired XUI scan + mark-notified + disable/delete (fake `XUIClient`)
 - XUI automated login / PHPSESSID refresh (HTTP mocked)
 - Revenue & Credits ledger, monthly summary, rates, and extension auto-logging
 - Date/email helpers
