@@ -11,6 +11,7 @@ import hmac
 from werkzeug.security import check_password_hash
 import json
 import os
+from pathlib import Path
 import re
 import calendar
 from datetime import datetime, date, timedelta
@@ -800,8 +801,8 @@ def index():
     xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
     xui_require_expired = get_setting(conn, "xui_require_expired", "false") == "true"
     xui_credits = get_setting(conn, "xui_cached_credits", "")
-    xui_username = (os.getenv("XUI_USERNAME") or "").strip()
-    xui_password_configured = bool(os.getenv("XUI_PASSWORD") or "")
+    xui_username, xui_password_saved = get_xui_credentials(conn)
+    xui_password_configured = bool(xui_password_saved)
 
     cursor = conn.cursor(dictionary=True)
     if search:
@@ -959,6 +960,82 @@ def index():
         finance_config=finance_config,
     )
 
+
+ENV_FILE_PATH = Path(os.getenv("ENV_FILE_PATH") or (Path(__file__).resolve().parent / ".env"))
+
+
+def upsert_env_file(updates, env_path=None):
+    """Update KEY=VALUE pairs in the local .env file. Returns True on success."""
+    path = Path(env_path) if env_path else ENV_FILE_PATH
+    if not updates:
+        return False
+    try:
+        existing = path.read_text() if path.exists() else ""
+    except OSError:
+        return False
+
+    def _render(key, value):
+        text = "" if value is None else str(value)
+        if any(ch in text for ch in [" ", "\t", "#", '"', "'", "\n"]):
+            escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+            return f'{key}="{escaped}"'
+        return f"{key}={text}"
+
+    lines = existing.splitlines()
+    seen = set()
+    out = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            out.append(line)
+            continue
+        key, _, _ = line.partition("=")
+        key = key.strip()
+        if key in updates:
+            out.append(_render(key, updates[key]))
+            seen.add(key)
+        else:
+            out.append(line)
+    for key, value in updates.items():
+        if key not in seen:
+            out.append(_render(key, value))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(out) + ("\n" if out else ""))
+        return True
+    except OSError:
+        return False
+
+
+def get_xui_credentials(conn=None):
+    """XUI reseller username/password from env, falling back to app_settings."""
+    username = (os.getenv("XUI_USERNAME") or "").strip()
+    password = os.getenv("XUI_PASSWORD") or ""
+    if conn is not None:
+        if not username:
+            username = (get_setting(conn, "xui_username", "") or "").strip()
+        if not password:
+            password = get_setting(conn, "xui_password", "") or ""
+    return username, password
+
+
+def save_xui_credentials(conn, username, password):
+    """
+    Persist XUI credentials for future automatic logins.
+    Writes app_settings + process env, and updates .env when writable (local Podman).
+    """
+    username = (username or "").strip()
+    password = "" if password is None else str(password)
+    if not username or not password:
+        return False
+
+    set_setting(conn, "xui_username", username)
+    set_setting(conn, "xui_password", password)
+    os.environ["XUI_USERNAME"] = username
+    os.environ["XUI_PASSWORD"] = password
+    return upsert_env_file({"XUI_USERNAME": username, "XUI_PASSWORD": password})
+
+
 def get_verified_xui_client(conn, phpsessid=None, allow_login_refresh=True):
     """
     Return an authenticated XUIClient.
@@ -981,14 +1058,13 @@ def get_verified_xui_client(conn, phpsessid=None, allow_login_refresh=True):
             if not allow_login_refresh:
                 raise
 
-    username = (os.getenv("XUI_USERNAME") or "").strip()
-    password = os.getenv("XUI_PASSWORD") or ""
+    username, password = get_xui_credentials(conn)
     if not username or not password:
         if last_error:
             raise last_error
         raise XUIClientError(
-            "No valid XUI session. Set XUI_USERNAME / XUI_PASSWORD in .env "
-            "or open XUI Sync and sign in."
+            "No valid XUI session. Sign in under XUI Sync (optionally save "
+            "credentials) or set XUI_USERNAME / XUI_PASSWORD in .env."
         )
 
     new_sid = XUIClient.login(username, password)
@@ -1021,12 +1097,14 @@ def update_xui_session():
         set_setting(conn, "xui_require_expired", require_expired)
 
         if action_type == "login":
-            username = (request.form.get("xui_username") or os.getenv("XUI_USERNAME") or "").strip()
+            saved_user, saved_pass = get_xui_credentials(conn)
+            username = (request.form.get("xui_username") or saved_user or "").strip()
             password = request.form.get("xui_password")
             if password is None or str(password) == "":
-                password = os.getenv("XUI_PASSWORD") or ""
+                password = saved_pass or ""
             else:
                 password = str(password)
+            remember = request.form.get("remember_xui_credentials") == "on"
             try:
                 phpsessid = XUIClient.login(username, password)
                 set_setting(conn, "xui_phpsessid", phpsessid)
@@ -1037,16 +1115,26 @@ def update_xui_session():
                     set_setting(conn, "xui_cached_credits", str(credits))
                 except Exception:
                     credits = None
+                cred_note = ""
+                if remember and username and password:
+                    wrote_env = save_xui_credentials(conn, username, password)
+                    cred_note = (
+                        " Credentials saved to .env for next time."
+                        if wrote_env
+                        else " Credentials saved for automatic refresh."
+                    )
                 flash(
                     "Signed into XUI and saved a fresh PHPSESSID"
                     + (f" · {credits} credits" if credits is not None else "")
-                    + ".",
+                    + "."
+                    + cred_note,
                     "success",
                 )
                 log_event(
                     "Renewal / XUI",
                     "Logged into XUI",
-                    f"Obtained PHPSESSID via panel login as '{username}'",
+                    f"Obtained PHPSESSID via panel login as '{username}'"
+                    + (" (credentials remembered)" if remember else ""),
                     conn=conn,
                 )
             except Exception as e:
@@ -1059,12 +1147,10 @@ def update_xui_session():
             phpsessid = phpsessid.split("PHPSESSID=", 1)[1].split(";", 1)[0].strip()
 
         # Empty cookie + env credentials → fetch automatically
-        if not phpsessid and (os.getenv("XUI_USERNAME") or "").strip() and (os.getenv("XUI_PASSWORD") or ""):
+        saved_user, saved_pass = get_xui_credentials(conn)
+        if not phpsessid and saved_user and saved_pass:
             try:
-                phpsessid = XUIClient.login(
-                    os.getenv("XUI_USERNAME", "").strip(),
-                    os.getenv("XUI_PASSWORD") or "",
-                )
+                phpsessid = XUIClient.login(saved_user, saved_pass)
             except Exception as e:
                 flash(f"Could not auto-login to XUI: {e}", "warning")
                 return redirect(url_for("index"))

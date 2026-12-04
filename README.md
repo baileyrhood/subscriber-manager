@@ -165,6 +165,7 @@ podman run -d \
   --name subscriber-web \
   --pod subscriber-pod \
   --env-file .env \
+  -v "$(pwd)/.env:/app/.env:Z" \
   subscriber-manager
 ```
 
@@ -188,8 +189,10 @@ podman run -d \
    ```
 2. Rebuild/restart `subscriber-web` so the container picks up `.env` changes.
 3. Open **XUI → XUI Sync / Session** → **Sign in & Save Session**.
-   - You can type username/password in the modal for a one-shot login.
-   - Leave the modal password blank to use `XUI_PASSWORD` from `.env`.
+   - Type username/password in the modal (or leave blank to reuse saved values).
+   - Keep **Remember username/password in `.env`** checked to write `XUI_USERNAME` /
+     `XUI_PASSWORD` into `.env` and app settings for automatic refresh next time.
+   - On OpenShift/CRC (no writable `.env`), credentials are still stored in app settings.
 4. The app POSTs to the panel login form (including the `login` submit field),
    stores the new `PHPSESSID`, and verifies the dashboard.
 5. Later, if the saved cookie expires and env credentials are set, XUI API calls

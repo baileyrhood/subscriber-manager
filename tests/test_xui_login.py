@@ -102,11 +102,14 @@ def test_xui_session_login_action_saves_cookie(admin_client, store, monkeypatch)
             "xui_enabled": "on",
             "xui_username": "reseller",
             "xui_password": "secret",
+            "remember_xui_credentials": "on",
         },
         follow_redirects=False,
     )
     assert resp.status_code in (302, 303)
     assert store.settings.get("xui_phpsessid") == "fresh-sid-999"
+    assert store.settings.get("xui_username") == "reseller"
+    assert store.settings.get("xui_password") == "secret"
 
 
 def test_get_verified_refreshes_expired_session(store, monkeypatch):
@@ -145,3 +148,4 @@ def test_admin_xui_modal_has_login_fields(admin_client):
     assert 'name="xui_password"' in html
     assert 'value="login"' in html
     assert "Sign in &amp; Save Session" in html
+    assert 'name="remember_xui_credentials"' in html

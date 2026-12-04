@@ -30,6 +30,7 @@ podman run -d \
   --name subscriber-web \
   --pod subscriber-pod \
   --env-file .env \
+  -v "$(pwd)/.env:/app/.env:Z" \
   subscriber-manager
 
 echo "Done! Open http://localhost:5050 in your browser."
