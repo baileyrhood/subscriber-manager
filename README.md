@@ -108,8 +108,12 @@ app.py                  # Flask routes, auth, XUI/Telegram/Test Service
 xui_client.py           # XUI panel client (login, session, credits, extend, slots)
 templates/
   login.html
-  index.html            # Main dashboard
+  index.html            # Thin shell — includes partials below
   test_service.html     # Webplayer auto-login bridge
+  partials/             # Dashboard chunks for smaller LLM/editor context
+    header_nav.html
+    subscribers_table.html
+    modals/             # One file per modal (+ *_js.html where large)
 tests/                  # pytest regression suite (mocked DB/XUI)
 scripts/run-tests.sh    # pip install + pytest helper
 docs/images/            # README screenshots
@@ -293,6 +297,7 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 
 ## Development notes
 
+- Dashboard UI is split under `templates/partials/` so local models/editors can load smaller files; `index.html` only includes them.
 - Login sessions last up to 7 days when “remember me” is checked.
 - Activity log retains roughly one year of events.
 - Telegram is **off by default** (`TELEGRAM_ENABLED=false`). When enabled, it needs a one-time Telethon session under `tg_session/` (gitignored) and API id/hash via admin UI or env — no secrets are hardcoded in the repo.
