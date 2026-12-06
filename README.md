@@ -1,9 +1,10 @@
 # Subscriber Manager
 
 Flask web app for managing IPTV subscriber records (MySQL/MariaDB), syncing line
-extensions with the XUI One reseller panel, sending Gmail-based renewals /
-announcements, optional Telegram support-chat monitoring, and validating the public
-webplayer with a Test Service popup.
+extensions with the XUI One reseller panel, cleaning up long-expired XUI lines
+(warn → disable / delete), sending Gmail-based renewals / announcements, optional
+Telegram support-chat monitoring, and validating the public webplayer with a
+Test Service popup.
 
 This repository is the **local Podman** source of truth. OpenShift deployment
 lives in the sibling repo `../subscriber-manager-ocp` (sync with its
@@ -169,6 +170,15 @@ podman run -d \
   subscriber-manager
 ```
 
+## Docker deploy
+
+For environments where Docker is preferred over Podman, use the docker-deploy.sh script:
+
+```bash
+./docker-deploy.sh
+# App: http://localhost:5050
+```
+
 ## Test Service
 
 1. Click **Test Service** in the dashboard (staff or admin).
@@ -212,18 +222,37 @@ after live expiration checks (including the rolling 14-day renewal window).
 
 ## Expired XUI
 
-1. Open **XUI → Expired XUI** (admin; requires an active XUI session).
-2. Review lines expired longer than `STALE_XUI_MONTHS` (default 3) and any linked local subscribers.
+Admin cleanup for XUI lines that have been expired for a long time. Requires an
+active XUI session (Sign in under **XUI Sync** first).
+
+**Scan**
+
+1. Open **XUI → Expired XUI**.
+2. Choose a threshold (`STALE_XUI_MONTHS`, default 3) and click **Scan XUI**.
+3. Review each line, linked local subscribers, and any prior warning notice.
    Every row is selectable (including accounts with no local email).
-3. **Email users** opens Gmail when a local subscriber has a valid email.
-4. **Enter email** (or bulk **Email Selected Users** for accounts missing an address) prompts for a
-   **one-time email** used only for that warning — it is not saved to the subscriber record.
-5. After compose opens, the account is marked notified and the suggested delete date
-   (`STALE_DELETE_NOTICE_DAYS`, default 14) is stored in settings.
-6. **Disable** / **Delete** (per row or bulk) call the XUI reseller API
-   (`api?action=line&sub=disable|delete&user_id=…`). Disable keeps the line but
-   blocks login; delete permanently removes it. Confirmations are required.
-   Successful deletes clear that username from the local notice map.
+
+**Warn (optional)**
+
+4. **Email** opens Gmail when a local subscriber has a valid email.
+5. **Enter email** (or bulk **Email Selected Users** when an address is missing)
+   prompts for a **one-time email** used only for that warning — it is not saved
+   to the subscriber record.
+6. After compose opens, the account is marked notified and the suggested delete
+   date (`STALE_DELETE_NOTICE_DAYS`, default 14) is stored in settings.
+
+**Disable / delete**
+
+7. Per-row or bulk **Disable Selected** / **Delete Selected**:
+   - **Disable** — soft block via `api?action=line&sub=disable&user_id=…`. The
+     line stays in XUI but cannot log in.
+   - **Delete** — permanent remove via `api?action=line&sub=delete&user_id=…`.
+     Cannot be undone. Successful deletes also clear that username from the
+     local notice map.
+8. Browser confirmations are required; results (success/fail per username) are
+   shown after the run and written to the Activity Log.
+
+Local subscriber rows are **not** deleted when an XUI line is disabled or removed.
 
 ## Backup / Restore
 
@@ -292,7 +321,7 @@ pytest
 
 Coverage in `tests/`:
 
-- Auth / staff vs admin gates (backup, Expired XUI, system status)
+- Auth / staff vs admin gates (backup, Expired XUI scan/disable/delete, system status)
 - Dropdown nav visibility by role
 - Test Service bridge (top-level login, no iframe auth)
 - Expired XUI scan + mark-notified + disable/delete (fake `XUIClient`)
