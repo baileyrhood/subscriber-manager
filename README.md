@@ -6,9 +6,91 @@ extensions with the XUI One reseller panel, cleaning up long-expired XUI lines
 Telegram support-chat monitoring, and validating the public webplayer with a
 Test Service popup.
 
-This repository is the **local Podman** source of truth. OpenShift deployment
-lives in the sibling repo `../subscriber-manager-ocp` (sync with its
-`./sync-from-podman.sh`).
+## Run with Docker
+
+Start Docker Desktop in Linux containers mode on Windows or macOS. On Linux,
+install Docker Engine with the Docker Compose plugin. Run `docker version` and
+`docker compose version` to check that the engine and Compose are available.
+
+1. Clone the repository and enter the project folder.
+
+   ```powershell
+   git clone https://github.com/baileyrhood/subscriber-manager.git
+   cd subscriber-manager
+   ```
+
+2. For a fresh setup, copy `.env.example` to `.env`. In PowerShell, run
+   `Copy-Item .env.example .env`. In Bash, run `cp .env.example .env`.
+   If you already have a `.env`, keep it and fill in any missing values from the
+   example.
+
+3. Open `.env` in a text editor. Set `MYSQL_ROOT_PASSWORD` and `DB_PASSWORD`
+   to two different random passwords. Set `ADMIN_USER` to your preferred
+   dashboard username.
+
+4. Build the web image and generate a dashboard password hash. Enter your new
+   dashboard password when prompted.
+
+   ```powershell
+   docker compose build web
+   docker compose run --rm --no-deps web python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass('Dashboard password: ')))"
+   ```
+
+   In `.env`, set `ADMIN_PASSWORD_HASH='paste-the-full-hash-here'`. Keep the
+   single quotes around the hash so Compose preserves its dollar signs.
+
+5. Start MySQL and the web app.
+
+   ```powershell
+   docker compose up -d --wait
+   docker compose ps
+   Invoke-RestMethod http://127.0.0.1:5050/healthz
+   ```
+
+   In Bash, check health with `curl -fsS http://127.0.0.1:5050/healthz`. When
+   the endpoint reports `status: ok` and `db: up`, open
+   [http://127.0.0.1:5050](http://127.0.0.1:5050) and sign in with your
+   dashboard username and password. Add a test record before entering real
+   subscriber data.
+
+The dashboard is bound to the local machine and MySQL stays on the Compose
+network. Set `APP_PORT` in `.env` if port 5050 is occupied, then use the new
+port in your browser and health check. An unconfigured XUI panel or webplayer
+can show **Offline** while the dashboard and database are healthy.
+
+### Everyday Docker commands
+
+| Task | Command |
+|---|---|
+| View startup or error logs | `docker compose logs --tail=100 db web` |
+| Pause the app and database | `docker compose stop` |
+| Start again or apply `.env` changes | `docker compose up -d --wait` |
+| Rebuild and start after pulling code changes | `docker compose up -d --build --wait` |
+| Remove containers and keep the data volumes | `docker compose down` |
+
+`docker-deploy.sh` and `deploy.sh` are Bash shortcuts for
+`docker compose up -d --build --wait`. PowerShell users can run the Compose
+command directly. Named volumes hold the database and Telegram session.
+`docker compose down -v` removes Compose-managed volumes and their data.
+
+### Use an existing Docker database
+
+If you used the earlier standalone Docker launcher, take a full MySQL backup and
+stop its `subscriber-web` and `subscriber-db` containers before starting Compose.
+To reuse its `mysql_subscriber_data` volume, create `compose.override.yaml` next
+to `compose.yaml` with these contents.
+
+```yaml
+volumes:
+  mysql_data:
+    external: true
+    name: mysql_subscriber_data
+```
+
+Keep your original `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and
+`MYSQL_ROOT_PASSWORD` values. MySQL uses the users and passwords already stored
+in the volume. Start Compose and verify your records before retiring the old
+containers. Run only one MySQL container against that volume.
 
 ## Screenshots
 
@@ -50,7 +132,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 
 - **Grouped dropdown nav** — admin menus: XUI / Subscribers / Email / Service / System; staff: Subscribers / Service
 - **Subscriber CRUD** — add, edit, search, filter (all / active / expiring / expired)
-- **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
+- **Quick extend** — +1M / +3M / +1Y (local expiry date)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
 - **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available)
 - **Expired XUI** — scan lines expired ~3+ months, Gmail deletion warnings (saved or one-time email), then disable or permanently delete lines in XUI (admin)
@@ -85,19 +167,13 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Revenue & Credits summary / ledger / rates | | ✓ |
 | Onboarding defaults / Telegram Setup (if enabled) | | ✓ |
 
-Staff credentials: `STAFF_USER` + `STAFF_PASSWORD_HASH` (or `STAFF_PASSWORD`).  
-Admin credentials: `ADMIN_USER` + `ADMIN_PASSWORD_HASH` (or `ADMIN_PASSWORD`).
-
-Generate a hash:
-
-```bash
-podman exec subscriber-web python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('your-password'))"
-```
+Use `ADMIN_USER` and `ADMIN_PASSWORD_HASH` for an admin account. Set
+`STAFF_USER` and `STAFF_PASSWORD_HASH` to add a limited staff account.
 
 ## Stack
 
 - Python 3.11 / Flask
-- MySQL 8.4 (Podman) — OpenShift variant uses MariaDB 10.11
+- MySQL 8.4 and Gunicorn in Docker Compose
 - `xui_client.py` — HTTP client for the XUI One reseller panel
 - Telethon — Telegram user-session monitor
 - Tailwind via CDN (templates)
@@ -118,8 +194,12 @@ templates/
 tests/                  # pytest regression suite (mocked DB/XUI)
 scripts/run-tests.sh    # pip install + pytest helper
 docs/images/            # README screenshots
-deploy.sh               # Podman pod + MySQL + web rebuild
-Dockerfile
+compose.yaml            # Web app, MySQL, health checks, and persistent volumes
+docker-deploy.sh        # Bash shortcut for Docker Compose
+deploy.sh               # Alias for docker-deploy.sh
+Dockerfile              # Gunicorn web image
+.dockerignore           # Limits what Docker can copy into the image
+.env.example            # Template for local configuration
 init.sql                # Fresh-DB bootstrap (subscribers/app_settings/event_logs/…)
 requirements.txt
 requirements-dev.txt    # pytest + runtime deps
@@ -128,58 +208,44 @@ requirements-dev.txt    # pytest + runtime deps
 
 ## Environment
 
-Copy or edit `.env` (never commit it). Common keys:
+Use `.env.example` as the template and keep your `.env` private. Compose passes
+the database root password to MySQL. The web app connects as `DB_USER`.
 
 | Variable | Purpose |
 |---|---|
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | App DB connection |
-| `MYSQL_*` | MySQL container bootstrap (used by `deploy.sh`) |
+| `MYSQL_ROOT_PASSWORD` | MySQL root password for fresh database initialization |
+| `DB_PASSWORD` | MySQL application user password |
+| `DB_USER`, `DB_NAME` | MySQL application user and database (default `subscriber` and `video_service`) |
+| `APP_PORT` | Local dashboard port (default `5050`) |
 | `TABLE_NAME` | Subscribers table name (default `subscribers`) |
-| `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Admin login |
-| `STAFF_USER`, `STAFF_PASSWORD_HASH` | Limited staff login |
-| `XUI_URL` | Reseller panel base URL (set in `.env`; no default in docs) |
-| `XUI_MEMBER_ID` | Reseller member id used by some XUI calls |
-| `XUI_PHPSESSID` | Optional bootstrap cookie (normally overwritten after Sign in) |
-| `XUI_ENABLED` | Default sync-on flag before first save in the UI |
-| `XUI_USERNAME`, `XUI_PASSWORD` | Reseller panel login for automatic PHPSESSID fetch / refresh |
-| `WEBPLAYER_URL` | Public webplayer base URL (set in `.env`) |
-| `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Default Test Service credentials |
-| `TEST_SERVICE_LANDING_URL` | Post-login page (Live Sports category by default) |
-| `STALE_XUI_MONTHS` | Months past XUI expiry before Expired XUI lists a line (default `3`) |
-| `STALE_DELETE_NOTICE_DAYS` | Days after warn email until suggested delete date (default `14`) |
-| `TELEGRAM_ENABLED` | Enable Telegram drawer/API (`true`/`false`, default `false`) |
-| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Telegram monitor (only used when enabled; prefer UI / DB settings; never commit) |
+| `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Dashboard administrator |
+| `STAFF_USER`, `STAFF_PASSWORD_HASH` | Optional limited staff login |
+| `XUI_URL`, `XUI_MEMBER_ID` | Reseller panel base URL and reseller member ID |
+| `XUI_PHPSESSID` | Optional initial session cookie |
+| `XUI_ENABLED` | Initial live renewal setting (default `false`). The dashboard saves subsequent changes |
+| `XUI_USERNAME`, `XUI_PASSWORD` | Optional reseller login for automatic session refresh |
+| `WEBPLAYER_URL` | Webplayer base URL |
+| `TEST_SERVICE_USER`, `TEST_SERVICE_PASSWORD` | Dedicated webplayer test account |
+| `TEST_SERVICE_LANDING_URL` | Page to open after Test Service signs in |
+| `STALE_XUI_MONTHS`, `STALE_DELETE_NOTICE_DAYS` | Expired XUI thresholds (default 3 months and 14 days) |
+| `RESTORE_MAX_BYTES` | Maximum backup upload size (default 20 MiB) |
+| `TELEGRAM_ENABLED` | Enable the Telegram drawer (default `false`) |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_CHAT_ID` | Optional Telegram account and chat configuration |
 
-## Local Podman deploy
+Use the setup command to generate a staff hash and place it in
+`STAFF_PASSWORD_HASH` in single quotes. The older `ADMIN_PASSWORD` and
+`STAFF_PASSWORD` settings are accepted for existing installations.
 
-```bash
-./deploy.sh
-# App: http://localhost:5050
-```
+## Email setup
 
-Rebuild / restart only the web container after code changes:
-
-```bash
-podman build -t subscriber-manager .
-podman rm -f subscriber-web
-podman run -d \
-  --name subscriber-web \
-  --pod subscriber-pod \
-  --env-file .env \
-  -v "$(pwd)/.env:/app/.env:Z" \
-  subscriber-manager
-```
-
-## Docker deploy
-
-For environments where Docker is preferred over Podman, use the docker-deploy.sh script:
-
-```bash
-./docker-deploy.sh
-# App: http://localhost:5050
-```
+Before composing customer emails, replace the sample renewal text, Gmail account
+selectors, and PayPal links with your own values. Set the welcome email links
+under **Welcome & Setup Email → Configure Default Credentials, Portal URL & PayPal Plans**.
 
 ## Test Service
+
+Set `WEBPLAYER_URL`, `TEST_SERVICE_USER`, and `TEST_SERVICE_PASSWORD` in `.env`,
+then run `docker compose up -d --wait`. Use a dedicated webplayer test account.
 
 1. Click **Test Service** in the dashboard (staff or admin).
 2. Confirm or override username; leave password blank to use `TEST_SERVICE_PASSWORD`.
@@ -189,36 +255,25 @@ For environments where Docker is preferred over Podman, use the docker-deploy.sh
 
 ## XUI Sync
 
-**Automatic (preferred)**
+1. In `.env`, set `XUI_URL` to your verified reseller panel URL and set
+   `XUI_MEMBER_ID` to your reseller member ID. If you use a different panel,
+   verify the cookie domain, Origin header, and package IDs in `xui_client.py`
+   before entering credentials. Some values are specific to the original panel.
+2. Run `docker compose up -d --wait` to apply the new configuration.
+3. Open **XUI → XUI Sync / Session**. Enter your reseller credentials and click
+   **Sign in & Save Session**. The app saves the panel session cookie in MySQL.
+4. If you want automatic sign-in after the cookie expires, supply
+   `XUI_USERNAME` and `XUI_PASSWORD` in your private `.env` or select
+   **Remember username/password**. The checkbox stores the username and
+   password in app settings. Clear it for a one-time sign-in.
+5. Enable live renewals in **XUI Sync / Session** when ready. **Bulk Extend**
+   can update both the local records and XUI lines. **XUI → Expiring (7d)**
+   extends XUI lines directly. These actions can spend reseller credits.
+   The row-level **+1M / +3M / +1Y** buttons change local expiry dates.
 
-1. Put your reseller credentials in `.env`:
-   ```bash
-   XUI_URL=https://your-xui-panel.example/path
-   XUI_USERNAME=your_reseller_user
-   XUI_PASSWORD=your_reseller_password
-   ```
-2. Rebuild/restart `subscriber-web` so the container picks up `.env` changes.
-3. Open **XUI → XUI Sync / Session** → **Sign in & Save Session**.
-   - Type username/password in the modal (or leave blank to reuse saved values).
-   - Keep **Remember username/password in `.env`** checked to write `XUI_USERNAME` /
-     `XUI_PASSWORD` into `.env` and app settings for automatic refresh next time.
-   - On OpenShift/CRC (no writable `.env`), credentials are still stored in app settings.
-4. The app POSTs to the panel login form (including the `login` submit field),
-   stores the new `PHPSESSID`, and verifies the dashboard.
-5. Later, if the saved cookie expires and env credentials are set, XUI API calls
-   (`credits`, Expired XUI, extend, Find Next Slot, system status, etc.) refresh
-   the session automatically and write the new cookie into settings.
-
-You do **not** need to log out of Chrome first. A browser session and the app
-session can both be active.
-
-**Manual fallback**
-
-1. Log into the XUI panel in Chrome and copy the `PHPSESSID` cookie.
-2. **XUI → XUI Sync / Session** → Advanced → paste → **Save & Verify Cookie**.
-
-With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
-after live expiration checks (including the rolling 14-day renewal window).
+An existing browser session can stay signed in. To supply a session manually,
+use **XUI Sync / Session → Advanced → Save & Verify Cookie** with the
+`PHPSESSID` from your configured panel.
 
 ## Expired XUI
 
@@ -258,10 +313,7 @@ Local subscriber rows are **not** deleted when an XUI line is disabled or remove
 
 - **System → Backup DB** downloads a `.sql` dump of the subscribers table.
 - **System → Restore DB** uploads a previous dump and replaces the table (admin only; destructive).
-  The browser submits restore via `fetch()` **POST** so OpenShift/CRC edge
-  `http→https` redirects cannot turn the upload into a GET (which previously
-  produced **405 Method Not Allowed**). Prefer the **https://** app URL when
-  using a TLS Route.
+  Open the dashboard over HTTPS first if you use a proxy that redirects HTTP to HTTPS.
 
 ## Revenue & Credits
 
@@ -277,9 +329,8 @@ Admin-only financial tracking accessible from **System → Revenue & Credits** o
 
 ## Fresh database schema
 
-`init.sql` is tracked in git (other `*.sql` dumps stay gitignored). On first
-MySQL volume init, `deploy.sh` mounts it into `/docker-entrypoint-initdb.d/` and
-creates empty:
+The MySQL container runs `init.sql` in the configured `DB_NAME` when the database
+volume is initialized. It creates these tables.
 
 - `subscribers`
 - `app_settings`
@@ -287,28 +338,22 @@ creates empty:
 - `telegram_messages`
 - `finance_ledger` (also auto-created on first use if upgrading an existing DB)
 
-Import a Backup DB dump (or copy from another environment) after deploy if you
-need existing subscriber rows / saved XUI session settings.
+To apply `init.sql` manually, select the target database first. Use
+**System → Restore DB** to transfer subscriber records from an app export.
+A full MySQL backup includes settings, ledger entries, and activity logs.
 
-## OpenShift / CRC
+## Optional Telegram monitor
 
-Application manifests and the restricted SCC image live in the sibling repo
-`../subscriber-manager-ocp`.
+Set `TELEGRAM_ENABLED=true`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and
+`TELEGRAM_CHAT_ID` in `.env`, then run `docker compose up -d --wait`. Authorize
+your Telegram account once from the running container.
 
-```bash
-cd ../subscriber-manager-ocp
-./sync-from-podman.sh ../subscriber-manager
-# then follow that repo's README
+```powershell
+docker compose exec web python -c "import os; from telethon.sync import TelegramClient; TelegramClient('/app/tg_session/iptv_monitor', int(os.environ['TELEGRAM_API_ID']), os.environ['TELEGRAM_API_HASH']).start().disconnect()"
 ```
 
-`sync-from-podman.sh` copies `app.py`, `xui_client.py`, `requirements.txt`,
-`init.sql`, and `templates/`, ensures unauthenticated `/healthz` (and the login
-exemption), and refreshes the MariaDB ConfigMap `init.sql`.
-
-- **Full OpenShift** (BuildConfig / ImageStream / internal registry): use
-  `oc apply -k manifests/` + `oc start-build`.
-- **CRC MicroShift** (no BuildConfig APIs): build/load the image locally into the
-  CRC VM and apply manifests without `buildconfig.yaml` — see the OCP README.
+Follow Telegram's sign-in prompts. The Docker `telegram_session` volume retains
+the session file when the web container is replaced.
 
 ## Regression tests
 
@@ -336,12 +381,10 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 - Dashboard UI is split under `templates/partials/` so local models/editors can load smaller files; `index.html` only includes them.
 - Login sessions last up to 7 days when “remember me” is checked.
 - Activity log retains roughly one year of events.
-- Telegram is **off by default** (`TELEGRAM_ENABLED=false`). When enabled, it needs a one-time Telethon session under `tg_session/` (gitignored) and API id/hash via admin UI or env — no secrets are hardcoded in the repo.
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
-- Unauthenticated `GET /healthz` returns DB probe JSON for container liveness/readiness
-  (used by the OpenShift Deployment probes).
-- Changing `.env` requires recreating `subscriber-web` with `--env-file .env` (see rebuild commands above).
+- Unauthenticated `GET /healthz` checks the database connection for the Docker health check.
+- Use `docker compose up -d --wait` after editing `.env`.
 - Empty `XUI_USERNAME` / `XUI_PASSWORD` still allows one-shot Sign in from the XUI Sync
   modal; automatic cookie refresh needs those env values (or a valid saved `PHPSESSID`).
 - Prefer `./scripts/run-tests.sh` (or `pytest`) after auth, XUI, Test Service, or nav changes.

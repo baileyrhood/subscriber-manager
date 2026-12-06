@@ -1023,7 +1023,7 @@ def get_xui_credentials(conn=None):
 def save_xui_credentials(conn, username, password):
     """
     Persist XUI credentials for future automatic logins.
-    Writes app_settings + process env, and updates .env when writable (local Podman).
+    Stores credentials in app settings and the process environment. Updates .env when writable.
     """
     username = (username or "").strip()
     password = "" if password is None else str(password)
@@ -2112,8 +2112,7 @@ def backup_database():
 
 @app.route("/restore-db", methods=["GET", "POST"])
 def restore_database():
-    # GET usually means an HTTP→HTTPS route redirect turned a form POST into a GET
-    # (OpenShift insecureEdgeTerminationPolicy=Redirect). Send the user back to the UI.
+    # Redirect direct GETs and POSTs that a proxy changes into a GET.
     if request.method == "GET":
         flash("Restore must be submitted from the Restore DB dialog (POST). If you used http://, switch to https:// and try again.", "warning")
         return redirect(url_for("index"))

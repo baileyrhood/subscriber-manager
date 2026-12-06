@@ -77,8 +77,7 @@ function submitRestoreDb(event) {
     if (!window.confirm("This will REPLACE the current subscribers table with the backup.\n\nContinue?")) {
         return false;
     }
-    // Use fetch POST on the current origin so OpenShift HTTP→HTTPS redirects
-    // cannot convert this into a GET (which produced 405 Method Not Allowed).
+    // Post to the current origin. Open the HTTPS page when using a redirecting proxy.
     const submitBtn = form ? form.querySelector("button[type=submit]") : null;
     if (submitBtn) {
         submitBtn.disabled = true;

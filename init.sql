@@ -1,8 +1,5 @@
--- Bootstrap schema for fresh Podman/MySQL deploys (mounted by deploy.sh).
--- Runs only on first volume init via /docker-entrypoint-initdb.d/.
-
-CREATE DATABASE IF NOT EXISTS video_service;
-USE video_service;
+-- MySQL runs this in MYSQL_DATABASE when Compose initializes a new volume.
+-- Select the target database before running it manually.
 
 CREATE TABLE IF NOT EXISTS subscribers (
   id INT NOT NULL AUTO_INCREMENT,

@@ -1,0 +1,80 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-video_service}
+      MYSQL_USER: ${DB_USER:-subscriber}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1
+          -u "$$MYSQL_USER" --database="$$MYSQL_DATABASE"
+          -e 'SELECT 1 FROM subscribers LIMIT 1'
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-5050}:5000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - telegram_session:/app/tg_session
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-video_service}
+      DB_USER: ${DB_USER:-subscriber}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      TABLE_NAME: ${TABLE_NAME:-subscribers}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      STAFF_USER: ${STAFF_USER:-}
+      STAFF_PASSWORD_HASH: ${STAFF_PASSWORD_HASH:-}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+      XUI_ENABLED: ${XUI_ENABLED:-false}
+      XUI_URL: ${XUI_URL:-http://127.0.0.1:1}
+      XUI_MEMBER_ID: ${XUI_MEMBER_ID:-}
+      XUI_PHPSESSID: ${XUI_PHPSESSID:-}
+      XUI_USERNAME: ${XUI_USERNAME:-}
+      XUI_PASSWORD: ${XUI_PASSWORD:-}
+      WEBPLAYER_URL: ${WEBPLAYER_URL:-http://127.0.0.1:1}
+      TEST_SERVICE_USER: ${TEST_SERVICE_USER:-}
+      TEST_SERVICE_PASSWORD: ${TEST_SERVICE_PASSWORD:-}
+      TEST_SERVICE_LANDING_URL: ${TEST_SERVICE_LANDING_URL:-}
+      STALE_XUI_MONTHS: ${STALE_XUI_MONTHS:-3}
+      STALE_DELETE_NOTICE_DAYS: ${STALE_DELETE_NOTICE_DAYS:-14}
+      RESTORE_MAX_BYTES: ${RESTORE_MAX_BYTES:-20971520}
+      TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=3).close()"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  mysql_data:
+  telegram_session:
