@@ -20,8 +20,8 @@ def test_staff_blocked_from_finance_endpoints_and_ui(staff_client):
 
 def test_admin_sees_finance_pill_and_nav_item(admin_client):
     html = admin_client.get("/").get_data(as_text=True)
-    assert "financeSummaryPill" in html
-    assert "openFinanceModal()" in html
+    assert 'id="financeSummaryPill"' in html
+    assert "function openFinanceModal()" in html
     assert "Revenue &amp; Credits" in html or "Revenue & Credits" in html
 
 
